@@ -3273,31 +3273,54 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
             info["error"] = str(exc)[:80]
         return info
 
+    _BAK_LOCK = threading.Lock()
+
     @router.post("/api/backup")
     def backup_now(request: Request):
         """立即备份一份索引库（在线备份，不影响使用）。
 
         多人：备份是整个索引库（含所有人的私有数据）→ 只有管理员 ✓
+        2026-12-31：整库 2.6GB 要 35~45 秒，前端旧超时 30 秒且会自动重试，
+        结果每次点击都并发写出两份、界面却报超时 → 加互斥锁防重入，
+        先写 .tmp 再原子改名，避免把半成品当成可用备份列出来。
         """
         _need_admin_or_local(request)
         import sqlite3 as _sq
         import time as _t
-        stamp = _t.strftime("%Y%m%d-%H%M%S")
-        dst = _BAK_DIR / f"index-backup-{stamp}.db"
-        src = _sq.connect(str(store.path))
-        out = _sq.connect(str(dst))
-        src.backup(out)
-        out.close()
-        src.close()
-        mb = dst.stat().st_size / 1e6
-        return {"ok": True, "name": dst.name, "size": dst.stat().st_size,
-                "message": f"备份完成：{dst.name}（{mb:.0f} MB）"}
+        if not _BAK_LOCK.acquire(blocking=False):
+            raise HTTPException(status_code=409,
+                                detail="已有备份正在进行中，请稍候，不用重复点击")
+        tmp = None
+        try:
+            stamp = _t.strftime("%Y%m%d-%H%M%S")
+            dst = _BAK_DIR / f"index-backup-{stamp}.db"
+            tmp = dst.with_name(dst.name + ".tmp")
+            src = _sq.connect(str(store.path))
+            out = _sq.connect(str(tmp))
+            try:
+                src.backup(out)
+            finally:
+                out.close()
+                src.close()
+            tmp.replace(dst)
+            mb = dst.stat().st_size / 1e6
+            return {"ok": True, "name": dst.name, "size": dst.stat().st_size,
+                    "message": f"备份完成：{dst.name}（{mb:.0f} MB）"}
+        finally:
+            if tmp is not None:
+                try:
+                    if tmp.exists():
+                        tmp.unlink()
+                except OSError:
+                    pass
+            _BAK_LOCK.release()
 
     @router.get("/api/backups")
-    async def backups_list(request: Request):
+    def backups_list(request: Request):
         """列出所有备份版本，按时间从新到旧。
 
         多人：备份列表里带整库的人数/脸数统计 → 只有管理员 ✓
+        2026-12-31：改成普通 def 走线程池，逐文件读统计不再阻塞事件循环。
         """
         _need_admin_or_local(request)
         items = []
@@ -4637,7 +4660,7 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
 
             多人 ⑤ 补丁（2026-10-16）：每条来源带上**真的出现在这个片段里的查询关键词**
             （`hit_terms`，长的优先）✓ —— 从来源点开文件时，预览就拿这个词去
-            PDF 里定位第几页；拿整个问题（「胡天齐是谁」）是定位不到的 ✗
+            PDF 里定位第几页；拿整个问题（「李四是谁」）是定位不到的 ✗
             （实测现象：预览只会提示"页面上没有…的字面文字"）。
             **抽成一个函数是因为原来这段造了两遍**（外部模型一条、本机模型一条），
             只改一处就会漏另一处 ✗ —— 服务器上走外部模型那条，当时就漏了。
@@ -6257,10 +6280,10 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
         返回的坐标是 0~1 的比例，前端画高亮框时不用关心图片实际多大。
 
         **2026-10-16 修**：从知识库「来源」点开文件时，传进来的是**整个问题**
-        （「胡天齐是谁」），PDF 里当然没有这一整串 ✗ → 界面只会说"没有字面文字"。
+        （「李四是谁」），PDF 里当然没有这一整串 ✗ → 界面只会说"没有字面文字"。
         所以现在：整串找不到时，用 `_query_keywords()` 拆出候选词、
         **按长度从长到短**逐个试，用第一个能命中的词 ✓
-        （长词最具体：「胡天齐」比滑窗出来的「天齐」准得多），
+        （长词最具体：完整姓名比滑窗切出来的尾字准得多），
         并把真正用上的词放在 `used_term` 里告诉前端 ✓。
         """
         query = (q or "").strip()

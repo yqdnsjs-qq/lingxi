@@ -1,11 +1,11 @@
 # 宇之语 · 灵犀　本地资料，搜得到、问得清
 
-[![版本](https://img.shields.io/badge/version-v4.1.0-3b82f6)](https://github.com/yqdnsjs-qq/lingxi/releases)
+[![版本](https://img.shields.io/badge/version-v4.1.1-3b82f6)](https://github.com/yqdnsjs-qq/lingxi/releases)
 [![平台](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-64748b)](#)
 ![数据](https://img.shields.io/badge/data-本地优先-22c55e)
 [![仓库](https://img.shields.io/badge/repo-yqdnsjs--qq%2Flingxi-181717?logo=github)](https://github.com/yqdnsjs-qq/lingxi)
 
-> 当前版本 **v4.1.0**（2026-12-31）｜Windows 本机版 / Linux 服务器版｜
+> 当前版本 **v4.1.1**（2026-12-31）｜Windows 本机版 / Linux 服务器版｜
 > 安装部署见 [docs/部署手册.md](docs/部署手册.md)
 
 
@@ -18,6 +18,8 @@
 **宇之语·灵犀，就是我为这些场景做的一套本地文件与知识中枢。**
 
 把常用目录加入索引后，你可以用一句话找资料，也可以围绕资料提问、查看引用来源。文档、图片、录音按需要选择处理方式，个人电脑能用，自己的服务器也能部署。
+
+**v4.1.1** 修复「索引库备份」点击后 30 秒超时、备份列表为空的问题（慢接口 180 秒、服务端互斥锁防重复、失败也刷新列表）。
 
 **v4.1.0** 新增「设置 → 关于软件」。打开页面时会向原仓库查询正式版，之后每 6 小时检查一次，可在当前浏览器关闭。仅发送查询版本所需的网络请求，不上传资料、配置或密钥。Windows 安装版支持本机管理员确认后下载、校验并启动官方安装程序。源码目录与服务器仅提示更新。此源码包不包含模型、推理组件或安装程序。
 

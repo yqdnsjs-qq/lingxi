@@ -1,7 +1,7 @@
 // 版本标记：F12 Console 里能看到，方便判断"你打开的是不是最新页面"
 // （改完前端一定要 Ctrl+F5 硬刷新，普通刷新有时还是旧 JS）
-const EG2_BUILD = '2026-12-31-02:53';
-const EG2_VER = '4.1.0';
+const EG2_BUILD = '2026-12-31-21:10';
+const EG2_VER = '4.1.1';
 try { console.log('%c灵犀 v' + EG2_VER + ' build ' + EG2_BUILD, 'color:#5b9dff;font-weight:bold'); } catch (e) {}
 
 /* ---------------- 🔐 界面缓存按账号隔离（2026-10-21）----------------
@@ -311,7 +311,8 @@ function goLogin() {
 //   以前页面就永远停在占位文字上（"正在读取文件夹…"），现在会超时重试 ✓
 // 慢接口（AI 检索/问答/OCR/索引）给 3 分钟，其它 30 秒
 const SLOW_API_PREFIX = ['/api/folders', '/api/search', '/api/chat', '/api/ask', '/api/ocr',
-  '/api/index/start', '/api/backfill', '/api/kb', '/api/preview', '/api/recheck'];
+  '/api/index/start', '/api/backfill', '/api/kb', '/api/preview', '/api/recheck',
+  '/api/backup'];   // 整库备份 2.6GB 要 35~45 秒，30 秒超时会被前端误判失败并自动重试
 const api = (p, opt) => {
   const slow = SLOW_API_PREFIX.some((s) => String(p).indexOf(s) === 0);
   const timeout = slow ? 180000 : 30000;
@@ -4755,7 +4756,7 @@ bindIgnoreDirs();          // 默认排除目录（设置里自己改）✓
       const r = await post('/api/backup', {});
       await loadBackups();
       lxNotice(r.message || '备份完成');
-    } catch (e) { lxNotice('备份失败：' + e.message); }
+    } catch (e) { await loadBackups(); lxNotice('备份失败：' + e.message); }
     bn.disabled = false; bn.textContent = '立即备份';
   });
   const dd = $('#people-dedup');
@@ -5928,7 +5929,7 @@ const INLINE_KINDS = ['image', 'audio', 'video', 'pdf'];
    以前只读 #q —— 在知识库提问、再从「来源」点开 PDF 时读到的是空串，
    于是完全不定位（模式栏提示停在默认文字、也不跳页），用户看到的就是「没反应」。
 
-   2026-10-16 再修一层：知识库页读到的 #kb-q 是**整个问题**（「胡天齐是谁」），
+   2026-10-16 再修一层：知识库页读到的 #kb-q 是**整个问题**（「李四是谁」），
    拿整句去 PDF 里找字面文字当然找不到 ✗（界面只会提示"没有字面文字"）。
    现在从「来源」点开时，会用后端给这条来源算好的 **hit_terms**（片段里真的出现的词，
    长的优先）当定位词 ✓ —— 这才是"知识库知道出处"背后的那份信息。 */
@@ -6045,7 +6046,7 @@ function bindPdfModeBar(item) {
   if (q) {
     api(`${base}/pdf-hits?q=${encodeURIComponent(q)}`).then(async (h) => {
       // 后端会把"真正用来定位的词"回给我们（used_term）——
-      // 它可能不是我们传进去的那串：传整句「胡天齐是谁」时它会拆成「胡天齐」✓
+      // 它可能不是我们传进去的那串：传整句「李四是谁」时它会拆成「李四」✓
       const used = (h && (h.used_term || h.query)) || q;
       if (!h || !h.first_page) {
         box.innerHTML = iframeFor();               // 没有字面命中 → 普通查看器
