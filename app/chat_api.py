@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+import threading
 
 from fastapi import (APIRouter, Body, File, HTTPException, Query, Request,
                    UploadFile)
@@ -42,6 +43,11 @@ def looks_vl(model: str) -> bool:
     return any(h in m for h in _VL_HINTS)
 
 
+def _opencode_session(conv: dict) -> str:
+    """从已归属本账号的对话生成稳定标识，刷新或重启后仍沿用。"""
+    name = f"urn:lingxi:chat:{conv['id']}:{conv['created_at']}"
+    return f"ses_{uuid.uuid5(uuid.NAMESPACE_URL, name).hex}"
+
 
 
 
@@ -59,7 +65,7 @@ def strip_think(text: str) -> str:
     return s.strip()
 
 
-def create_router(cfg: Config, store: Store, engine=None) -> APIRouter:
+def create_router(cfg: Config, store: Store, engine=None, *, local_chat_engine=None) -> APIRouter:
     router = APIRouter()
     _searcher = None
 
@@ -182,6 +188,56 @@ def create_router(cfg: Config, store: Store, engine=None) -> APIRouter:
                 "api_key": str(prefs.get("eg2-rmkey") or ""),
                 "headers": hdr, "max_tokens": 1200}
 
+    # ---------- 本机模型（与知识库问答共享实例）----------
+    def _local_model(pick):
+        explicit = str(pick).startswith("local:")
+        if pick and not explicit:
+            return None, None
+        if local_chat_engine is None:
+            if explicit:
+                raise HTTPException(status_code=503, detail="本机聊天模型尚未接入")
+            return None, None
+        eng = local_chat_engine()
+        current = eng.model_dir.resolve()
+        if explicit:
+            raw = str(pick).split(":", 1)[1].strip()
+            target = Path(raw)
+            if not target.is_absolute():
+                target = current.parent / target
+            if not raw or target.resolve() != current:
+                raise HTTPException(status_code=400,
+                                    detail="请选择当前已部署的本机模型；更换模型请在设置中操作")
+        ok, _reason = eng.available()
+        if not ok:
+            if explicit:
+                raise HTTPException(status_code=503, detail="当前本机模型文件不完整")
+            return None, None
+        return eng, current
+
+    def _local_parts(eng, expected, messages, result, cancel_event=None):
+        from contextlib import closing
+
+        with closing(eng.chat_stream(
+                messages, max_new_tokens=cfg.chat_max_tokens,
+                temperature=cfg.chat_temperature, expected_model_dir=expected,
+                cancel_event=cancel_event, timeout=180)) as events:
+            for event in events:
+                if event.get("delta"):
+                    yield event["delta"]
+                if event.get("done"):
+                    result.update(event)
+
+    def _local_answer(eng, expected, messages, result):
+        parts = list(_local_parts(eng, expected, messages, result))
+        return result.get("answer") or "".join(parts)
+
+    def _validate_local(eng, text, images):
+        if eng is not None and len(text) > 8000:
+            raise HTTPException(status_code=413, detail="消息过长，请缩短到 8000 字以内")
+        if eng is not None and images:
+            raise HTTPException(status_code=415,
+                                detail="当前本机 Qwen 模型只支持文字，请移除图片后重试")
+
     # ---------- 附件上传 ----------
     UPLOAD_DIR = Path(cfg.data_dir) / "chat_uploads" if hasattr(cfg, "data_dir") \
         else Path(__file__).resolve().parent.parent / "data" / "chat_uploads"
@@ -240,12 +296,12 @@ def create_router(cfg: Config, store: Store, engine=None) -> APIRouter:
                 try:
                     from .extract import clean_text, extract as _ex
 
-                    text, why = _ex(f, max_bytes=8 * 1024 * 1024)
+                    kind, text = _ex(f, max_bytes=8 * 1024 * 1024)
                     text = clean_text(text or "")
                     if text:
                         texts.append(f"【附件：{aid.split('_', 1)[-1]}】\n{text[:8000]}")
-                    elif why:
-                        texts.append(f"【附件：{aid} 没能读出来：{why}】")
+                    else:
+                        texts.append(f"【附件：{aid} 没有可提取的文字】")
                 except Exception as exc:                        # noqa: BLE001
                     log.warning("读附件失败（%s）：%s", aid, exc)
         return imgs, texts
@@ -346,6 +402,10 @@ def create_router(cfg: Config, store: Store, engine=None) -> APIRouter:
         use_kb = bool(payload.get("kb"))
         use_dify = bool(payload.get("dify"))
         pick = str(payload.get("pick") or "").strip()
+        local_eng, local_path = _local_model(pick)
+        _imgs, _texts = _load_attachments(request, payload.get("attachments"))
+        _validate_local(local_eng, text, _imgs)
+        local_result = {}
         # 4.0：选中的库里有「不联网」的 → 拒绝云端作答（本地检索/查看不受影响）✓
         _kbs = [str(x).strip() for x in (payload.get("kbs") or []) if str(x).strip()]
         if _kbs:
@@ -374,7 +434,7 @@ def create_router(cfg: Config, store: Store, engine=None) -> APIRouter:
                 _dl = []
             dfy = difyclient.retrieve_multi(_dl, text, 3)
 
-        remote = None
+        remote = {"model": local_path.name} if local_eng is not None else None
         if pick.startswith("api:"):
             try:
                 idx = int(pick.split(":", 1)[1])
@@ -413,8 +473,15 @@ def create_router(cfg: Config, store: Store, engine=None) -> APIRouter:
             from . import kbpolicy as _kbpol3             # noqa: PLC0415
 
             _forced_note = _kbpol3.force_local(
-                cfg, store, _kbs, str(remote.get("base_url") or ""))
+                cfg, store, _kbs, "http://127.0.0.1" if local_eng is not None
+                else str(remote.get("base_url") or ""))
             if _forced_note:
+                # 与独立聊天共用已加载的模型、取消处理和显存锁。
+                local_eng, local_path = _local_model("")
+                if local_eng is None:
+                    raise HTTPException(status_code=503, detail="上锁库需要完整的本机聊天模型")
+                _validate_local(local_eng, text, _imgs)
+                remote = {"model": local_path.name}
                 log.info("上锁库改本机模型：%s", _forced_note)
 
         # 存用户消息 + 起标题
@@ -443,7 +510,6 @@ def create_router(cfg: Config, store: Store, engine=None) -> APIRouter:
         if dctx:
             sys_hint += "\n\n" + dctx
         # ★ 附件：图片走多模态块，文本/PDF 拼进 system prompt ✓
-        _imgs, _texts = _load_attachments(request, payload.get("attachments"))
         if _texts:
             sys_hint += "\n\n" + "\n\n".join(_texts)
 
@@ -467,13 +533,15 @@ def create_router(cfg: Config, store: Store, engine=None) -> APIRouter:
                         from . import kbpolicy as _kbpol2
                         if _kbs:
                             _kf = _kbpol2.kb_folder_ids(cfg, store, _kbs)
-                            vis_ids = [i for i in vis_ids if int(i) in _kf]
+                            vis_ids = sorted(_kf) if vis_ids is None else [i for i in vis_ids if int(i) in _kf]
                         _off = _kbpol2.offline_folder_ids(cfg, store)
                         # ★ 2026-11-20：用户**显式**勾了「不看联网」库 → 放行它的文件夹；
                         #   会不会真出网由后面的 guard_llm 判（公网模型直接 400）✓
                         if _kbs:
                             _off = _off - _kbpol2.kb_folder_ids(cfg, store, _kbs)
                         if _off:
+                            if vis_ids is None:
+                                vis_ids = [int(f["id"]) for f in store.list_folders(stats=False, check_exists=False)]
                             _n0 = len(vis_ids)
                             vis_ids = [i for i in vis_ids if int(i) not in _off]
                             if len(vis_ids) != _n0:
@@ -523,24 +591,25 @@ def create_router(cfg: Config, store: Store, engine=None) -> APIRouter:
                "kb": kb_hits, "kb_note": kb_note,
                "dify": ((dfy or {}).get("results") if isinstance(dfy, dict) else []) or []}
 
+        cancelled = threading.Event()
+
         def gen():
             parts: list[str] = []
             try:
-                if _forced_note:
-                    # 上锁库：片段不能交给公网模型 → 本机算完再按块吐（界面一样是流式）✓
-                    _a0 = _local_model_answer(messages)
-                    parts.append(_a0)
-                    yield ("data: " + json.dumps({"delta": _a0, "note": _forced_note},
-                                                 ensure_ascii=False) + "\n\n")
-                else:
-                    for piece in chat_stream(remote.get("base_url"), remote.get("model"),
-                                             messages, timeout=180,
-                                             max_tokens=int(remote.get("max_tokens") or 1200),
-                                             api_key=remote.get("api_key") or None,
-                                             extra_headers=remote.get("headers") or None):
+                from contextlib import closing
+
+                pieces = (_local_parts(local_eng, local_path, messages, local_result, cancelled)
+                          if local_eng is not None else
+                          chat_stream(remote.get("base_url"), remote.get("model"),
+                                      messages, timeout=180,
+                                      max_tokens=int(remote.get("max_tokens") or 1200),
+                                      api_key=remote.get("api_key") or None,
+                                      extra_headers=remote.get("headers") or None,
+                                      session_id=_opencode_session(conv)))
+                with closing(pieces):
+                    for piece in pieces:
                         parts.append(piece)
-                        yield ("data: " + json.dumps({"delta": piece},
-                                                    ensure_ascii=False) + "\n\n")
+                        yield "data: " + json.dumps({"delta": piece}, ensure_ascii=False) + "\n\n"
             except Exception as exc:                             # noqa: BLE001
                 log.warning("流式生成失败：%s", exc)
                 yield "data: " + json.dumps({"error": str(exc)}, ensure_ascii=False) + "\n\n"
@@ -561,14 +630,66 @@ def create_router(cfg: Config, store: Store, engine=None) -> APIRouter:
             yield "data: " + json.dumps({"done": True, "web": web,
                                          "kb": kb_hits, "kb_note": kb_note,
                                          "dify": (dfy or {}).get("results") or [],
-                                         "model": ("本机（上锁库）" if _forced_note
-                                                   else (remote.get("model") or "")),
+                                         "model": remote.get("model") or "",
+                                         "device": local_result.get("device", "remote"),
+                                         "prompt_tokens": local_result.get("prompt_tokens"),
+                                         "completion_tokens": local_result.get("completion_tokens"),
                                          "model_note": _forced_note},
                                         ensure_ascii=False) + "\n\n"
 
-        return StreamingResponse(gen(), media_type="text/event-stream",
-                                 headers={"Cache-Control": "no-cache",
-                                          "X-Accel-Buffering": "no"})
+        from starlette.background import BackgroundTask
+
+        iterator = gen()
+        if local_eng is None:
+            return StreamingResponse(iterator, media_type="text/event-stream",
+                                     background=BackgroundTask(cancelled.set),
+                                     headers={"Cache-Control": "no-cache",
+                                              "X-Accel-Buffering": "no"})
+
+        import anyio
+        from starlette.concurrency import run_in_threadpool
+
+        class LocalIterator:
+            def __init__(self):
+                self._lock = threading.Lock()
+                self._closed = False
+
+            def __iter__(self):
+                return self
+
+            def __next__(self):
+                with self._lock:
+                    if self._closed:
+                        raise StopIteration
+                    return next(iterator)
+
+            def close(self):
+                # 原生任务取消也必须等正在执行的 next 返回，才能关闭生成器。
+                with self._lock:
+                    if not self._closed:
+                        self._closed = True
+                        iterator.close()
+
+        guarded = LocalIterator()
+
+        class LocalStreamingResponse(StreamingResponse):
+            async def __call__(self, scope, receive, send):
+                async def receive_with_cancel():
+                    message = await receive()
+                    if message.get("type") == "http.disconnect":
+                        cancelled.set()
+                    return message
+
+                try:
+                    await super().__call__(scope, receive_with_cancel, send)
+                finally:
+                    cancelled.set()
+                    with anyio.CancelScope(shield=True):
+                        await run_in_threadpool(guarded.close)
+
+        return LocalStreamingResponse(guarded, media_type="text/event-stream",
+                                      headers={"Cache-Control": "no-cache",
+                                               "X-Accel-Buffering": "no"})
 
     # ---------- 导出 ----------
     @router.get("/api/chat2/conversations/{conv_id}/export")
@@ -667,7 +788,13 @@ def create_router(cfg: Config, store: Store, engine=None) -> APIRouter:
                                 "kind": "api"})
         except Exception as exc:                                 # noqa: BLE001
             log.warning("列 API 配置失败：%s", exc)
-        return {"models": out}
+        local = None
+        if local_chat_engine is not None:
+            eng = local_chat_engine()
+            available, _reason = eng.available()
+            local = {"current": str(eng.model_dir), "available": available,
+                     "loaded": eng.is_loaded, "load_count": eng.load_count, "device": eng.device}
+        return {"models": out, "local": local}
 
     # ---------- 联网搜索（单独一个接口，前端可以先试）----------
     @router.post("/api/chat2/search")
@@ -698,6 +825,11 @@ def create_router(cfg: Config, store: Store, engine=None) -> APIRouter:
         use_web = bool(payload.get("web"))
         use_kb = bool(payload.get("kb"))
         use_dify = bool(payload.get("dify"))
+        pick = str(payload.get("pick") or "").strip()
+        local_eng, local_path = _local_model(pick)
+        _imgs, _texts = _load_attachments(request, payload.get("attachments"))
+        _validate_local(local_eng, text, _imgs)
+        local_result = {}
         # 4.0：选了「不联网」的库 → 既不发外网搜索，也不发 Dify ✓
         _kbs = [str(x).strip() for x in (payload.get("kbs") or []) if str(x).strip()]
         if _kbs:
@@ -733,9 +865,9 @@ def create_router(cfg: Config, store: Store, engine=None) -> APIRouter:
             try:
                 from . import difyshare
 
-                _me = _me(request)
-                _dl = difyshare.usable(store, int(_me.get("id") or 0),
-                                       str(_me.get("name") or ""))
+                _dify_user = _me(request)
+                _dl = difyshare.usable(store, int(_dify_user.get("id") or 0),
+                                       str(_dify_user.get("name") or ""))
             except Exception:                                    # noqa: BLE001
                 _dl = []
             dfy = difyclient.retrieve_multi(_dl, text, 3)
@@ -765,20 +897,22 @@ def create_router(cfg: Config, store: Store, engine=None) -> APIRouter:
                     # 只在他能看的文件夹里检索（多人隔离）
                     from .multiuser import visible_folder_ids as _vis
 
-                    _me = _prefs(request)                     # 触发一次连接（无副作用）
+                    _prefs(request)                           # 触发一次连接（无副作用）
                     vis_ids = _vis(cfg.db_path, _me_user(request))
                     # 4.0：选了具体知识库 → 只在这些库挂的文件夹里检索；「不联网」库一律剔除 ✓
                     try:
                         from . import kbpolicy as _kbpol2
                         if _kbs:
                             _kf = _kbpol2.kb_folder_ids(cfg, store, _kbs)
-                            vis_ids = [i for i in vis_ids if int(i) in _kf]
+                            vis_ids = sorted(_kf) if vis_ids is None else [i for i in vis_ids if int(i) in _kf]
                         _off = _kbpol2.offline_folder_ids(cfg, store)
                         # ★ 2026-11-20：用户**显式**勾了「不看联网」库 → 放行它的文件夹；
                         #   会不会真出网由后面的 guard_llm 判（公网模型直接 400）✓
                         if _kbs:
                             _off = _off - _kbpol2.kb_folder_ids(cfg, store, _kbs)
                         if _off:
+                            if vis_ids is None:
+                                vis_ids = [int(f["id"]) for f in store.list_folders(stats=False, check_exists=False)]
                             _n0 = len(vis_ids)
                             vis_ids = [i for i in vis_ids if int(i) not in _off]
                             if len(vis_ids) != _n0:
@@ -811,7 +945,6 @@ def create_router(cfg: Config, store: Store, engine=None) -> APIRouter:
                 log.warning("聊天检索知识库失败：%s", exc)
                 kb_note = f"知识库检索失败：{exc}"
 
-        _imgs, _texts = _load_attachments(request, payload.get("attachments"))
         if _texts:
             sys_hint += "\n\n" + "\n\n".join(_texts)
         messages = [{"role": "system", "content": sys_hint}]
@@ -826,7 +959,7 @@ def create_router(cfg: Config, store: Store, engine=None) -> APIRouter:
         # ⑤ 调模型
         # ★ 模型选择：api:N 用 rmapilist 里那一套；local:... 用本机模型
         pick = str(payload.get("pick") or "").strip()
-        remote = None
+        remote = {"model": local_path.name} if local_eng is not None else None
         if pick.startswith("api:"):
             try:
                 idx = int(pick.split(":", 1)[1])
@@ -869,24 +1002,32 @@ def create_router(cfg: Config, store: Store, engine=None) -> APIRouter:
             from . import kbpolicy as _kbpol3             # noqa: PLC0415
 
             _forced_note = _kbpol3.force_local(
-                cfg, store, _kbs, str(remote.get("base_url") or ""))
+                cfg, store, _kbs, "http://127.0.0.1" if local_eng is not None
+                else str(remote.get("base_url") or ""))
             if _forced_note:
+                # 与独立聊天共用已加载的模型、取消处理和显存锁。
+                local_eng, local_path = _local_model("")
+                if local_eng is None:
+                    raise HTTPException(status_code=503, detail="上锁库需要完整的本机聊天模型")
+                _validate_local(local_eng, text, _imgs)
+                remote = {"model": local_path.name}
                 log.info("上锁库改本机模型：%s", _forced_note)
 
         from .vlm_client import chat_once
 
-        if _forced_note:
-            answer = _local_model_answer(messages)
-        else:
-            try:
+        try:
+            if local_eng is not None:
+                answer = _local_answer(local_eng, local_path, messages, local_result)
+            else:
                 answer = chat_once(remote.get("base_url"), remote.get("model"), messages,
                                    timeout=180,
                                    max_tokens=int(remote.get("max_tokens") or 1200),
                                    api_key=remote.get("api_key") or None,
-                                   extra_headers=remote.get("headers") or None)
-            except Exception as exc:                             # noqa: BLE001
-                log.warning("聊天调用模型失败：%s", exc)
-                raise HTTPException(status_code=502, detail=f"模型调用失败：{exc}") from exc
+                                   extra_headers=remote.get("headers") or None,
+                                   session_id=_opencode_session(conv))
+        except Exception as exc:                                 # noqa: BLE001
+            log.warning("聊天调用模型失败：%s", exc)
+            raise HTTPException(status_code=502, detail=f"模型调用失败：{exc}") from exc
 
         # ★ 存库前剥掉思考过程（否则界面上全是"让我想想…"）
         answer = strip_think(answer)
@@ -906,8 +1047,10 @@ def create_router(cfg: Config, store: Store, engine=None) -> APIRouter:
         store._conn.commit()                                     # noqa: SLF001
 
         return {"ok": True, "answer": answer, "web": web,
-                "model": ("本机（上锁库）" if _forced_note
-                          else ((remote or {}).get("model") or "")),
+                "model": (remote or {}).get("model") or "",
+                "device": local_result.get("device", "remote"),
+                "prompt_tokens": local_result.get("prompt_tokens"),
+                "completion_tokens": local_result.get("completion_tokens"),
                 "model_note": _forced_note,
                 "kb": kb_hits, "kb_note": kb_note,
                 "dify": dfy,

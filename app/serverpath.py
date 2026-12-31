@@ -58,7 +58,7 @@ def split_unc(local_path: str) -> tuple[str, str, str] | None:
 def _norm_share(share: str) -> str:
     """共享名 → 挂载目录名里常见的那种写法（小写、去空格和符号）✓
 
-    ⚠ 2026-10-20 实测踩到：`Shared` 里的连字符没去掉 → 猜成 `mnt_yq-sync` ✗
+    ⚠ 2026-10-20 实测踩到：`Shared` 里的连字符没去掉 → 猜成 `mnt_shared` ✗
       而服务器上实际挂的是 `/mnt/nas_shared` ✓ → 所以连字符也要去掉 ✓
       （中文共享名要保留，所以只去"英文符号"）
     """

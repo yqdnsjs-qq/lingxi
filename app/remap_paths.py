@@ -51,7 +51,7 @@ def norm(p: str, posix: bool = False) -> str:
 
     posix=True 用于**目标在 Linux 上**的场景（比如把库搬到 Ubuntu 服务器）：
     这时不能像 Windows 那样把 `/` 全转成 `\\`，否则 /home/lingxi/... 会变成
-    \\home\\codex\\... —— 而且剩余部分的反斜杠在 Linux 上会被当成文件名的一部分，
+    \\home\\lingxi\\... —— 而且剩余部分的反斜杠在 Linux 上会被当成文件名的一部分，
     文件永远读不到。
     """
     p = (p or "").strip()

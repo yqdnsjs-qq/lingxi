@@ -80,6 +80,11 @@ import numpy as np
 log = logging.getLogger("eg2.store")
 
 
+class FolderRemovalBusyError(RuntimeError):
+    """索引写入尚未完成，移除操作应等待。"""
+
+
+
 def _loads(raw: str | None) -> dict:
     if not raw:
         return {}
@@ -828,10 +833,12 @@ class Store:
             return
         self._exec("UPDATE folders SET category=? WHERE id=?",
                    (str(category or ""), int(folder_id)))
+        self._touch_folders()
 
     def set_folder_config(self, folder_id: int, config: dict) -> None:
         self._exec("UPDATE folders SET config=? WHERE id=?",
                    (json.dumps(config or {}, ensure_ascii=False), folder_id))
+        self._touch_folders()
 
     def set_folder_owner(self, folder_id: int, owner_id: int,
                          index_state: str | None = None) -> None:
@@ -931,18 +938,68 @@ class Store:
         return out
 
     def remove_folder(self, folder_id: int) -> None:
-        ids = [r["id"] for r in self._query("SELECT id FROM files WHERE folder_id=?", (folder_id,))]
+        """移除一个目录的数据库索引，磁盘原文件不变。"""
+        self.remove_folders([folder_id])
+
+    def remove_folders(self, folder_ids: Iterable[int]) -> None:
+        """按目录子查询原子清理；单个目录和批量移除共用一个事务。"""
+        selected = tuple(dict.fromkeys(int(value) for value in folder_ids))
+        if not selected:
+            return
         with self._lock:
-            if ids:
-                marks = ",".join("?" * len(ids))
-                self._conn.execute(f"DELETE FROM chunks WHERE file_id IN ({marks})", ids)
-                if self.name_fts_state.get("ok"):
-                    from . import namefts as _nfts                # noqa: PLC0415
-                    _nfts.delete_ids(self._conn, ids)
-            self._conn.execute("DELETE FROM files WHERE folder_id=?", (folder_id,))
-            self._conn.execute("DELETE FROM folders WHERE id=?", (folder_id,))
-            self._conn.commit()
-        self._invalidate()
+            if getattr(self, "_batching", False) or self._conn.in_transaction:
+                raise FolderRemovalBusyError("索引库仍有未结束的写入，请等待任务完成后再移除")
+            # 沿用存储层连接和写锁，使全文虚拟表缓存与索引修改保持一致。
+            con = self._conn
+            try:
+                con.execute("BEGIN IMMEDIATE")
+                tables = {row[0] for row in con.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'")}
+                for folder_id in selected:
+                    args = (folder_id,)
+                    selection = "SELECT id FROM files WHERE folder_id=?"
+                    people = [row[0] for row in con.execute(
+                        "SELECT DISTINCT person_id FROM faces WHERE person_id IS NOT NULL "
+                        "AND file_id IN (" + selection + ")", args)]
+                    # 文件名全文表独立维护，必须在 files 删除前按同一范围清理。
+                    if "files_fts" in tables:
+                        con.execute("DELETE FROM files_fts WHERE rowid IN (" + selection + ")", args)
+                    # 正文全文表由 chunks 的现有删除触发器同步维护。
+                    con.execute("DELETE FROM chunks WHERE file_id IN (" + selection + ")", args)
+                    if "caption_skip" in tables:
+                        con.execute("DELETE FROM caption_skip WHERE file_id IN (" + selection + ")", args)
+                    con.execute("DELETE FROM caption_queue WHERE folder_id=? OR file_id IN ("
+                                + selection + ")", (folder_id, folder_id))
+                    con.execute("DELETE FROM faces WHERE file_id IN (" + selection + ")", args)
+                    # 保留人物名称；重新计算剩余人脸数量，并替换失效封面。
+                    con.executemany(
+                        "UPDATE people SET n_faces=(SELECT COUNT(*) FROM faces WHERE person_id=people.id), "
+                        "cover_face=CASE WHEN EXISTS(SELECT 1 FROM faces WHERE id=people.cover_face "
+                        "AND person_id=people.id) THEN cover_face ELSE "
+                        "(SELECT id FROM faces WHERE person_id=people.id "
+                        "ORDER BY COALESCE(prob,0)*(x2-x1)*(y2-y1) DESC,id LIMIT 1) END WHERE id=?",
+                        ((person_id,) for person_id in people))
+                    con.execute("DELETE FROM dir_scan WHERE folder_id=?", args)
+                    for table in ("folder_acl", "folder_kb"):
+                        if table in tables:
+                            con.execute("DELETE FROM " + table + " WHERE folder_id=?", args)
+                    con.execute("DELETE FROM meta WHERE key=?", ("face_backfill_id:" + str(folder_id),))
+                    con.execute("DELETE FROM files WHERE folder_id=?", args)
+                    con.execute("DELETE FROM folders WHERE id=?", args)
+                # 清除落盘缓存，重启后也不会把已移除目录或旧计数重新显示出来。
+                con.execute("DELETE FROM meta WHERE key IN (?,?,?)",
+                            ("folder_counts_json", "stats_json", "folders_json"))
+                con.commit()
+            except BaseException:
+                con.rollback()
+                raise
+            self._folder_counts = None
+            self._stats_cache = None
+            self._stats_mem = None
+            self._touch_folders()
+            self._invalidate()
+        # 此方法内部处理缓存刷新错误，避免把已提交的删除误报为失败。
+        self.warm_stats_json()
 
     def set_folder_scan(self, folder_id: int, status: str = "idle") -> None:
         self._exec("UPDATE folders SET last_scan=?, status=? WHERE id=?",
@@ -1736,8 +1793,12 @@ class Store:
         g = cache[dim]
         V, ids = g["vectors"], g["face_ids"]
 
-        tree = linkage(pdist(V, metric="cosine"), method=method)
-        labels = fcluster(tree, t=1.0 - threshold, criterion="distance").astype(np.int32)
+        if len(ids) == 1:
+            # 单张人脸直接形成一组；层次聚类至少需要两个样本。
+            labels = np.ones(1, dtype=np.int32)
+        else:
+            tree = linkage(pdist(V, metric="cosine"), method=method)
+            labels = fcluster(tree, t=1.0 - threshold, criterion="distance").astype(np.int32)
 
         old = {int(r["id"]): int(r["person_id"]) for r in self._query(
             "SELECT id, person_id FROM faces WHERE person_id IS NOT NULL")}

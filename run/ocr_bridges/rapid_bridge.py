@@ -1,7 +1,7 @@
 """RapidOCR 桥 —— 给「宇之语·灵犀」调用，输出统一 JSON。
 
 用法（必须用这个环境自己的 python）：
-    D:\\GJ\\lingxi-ocr-rapid\\.venv\\Scripts\\python.exe bridge.py <图片路径> [更多图片...]
+    .venv\\Scripts\\python.exe bridge.py <图片路径> [更多图片...]
 输出：stdout 一行 JSON
     {"ok":true,"engine":"rapid","elapsed":1.2,
      "pages":[{"file":"a.png","text":"全文","lines":[{"text":"..","score":0.98,"box":[[x,y],...]}]}]}

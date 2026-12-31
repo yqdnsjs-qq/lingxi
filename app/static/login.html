@@ -34,8 +34,10 @@
   .who{margin-top:16px;padding-top:14px;border-top:1px solid var(--line);font-size:13.5px}
   a{color:var(--accent)}
 </style>
+<link rel="stylesheet" href="/static/fluent.css">
+<script src="/static/fluent.js"></script>
 </head>
-<body>
+<body class="lx-login">
 <div class="box">
   <h1 style="display:flex;align-items:center;gap:10px"><img src="/static/logo-128.png" alt="" width="34" height="34" style="border-radius:9px;flex:none"><span>宇之语 · 灵犀</span></h1>
   <div class="sub" id="sub">正在检查登录状态…</div>
@@ -43,10 +45,10 @@
   <!-- 首次启动：创建管理员 -->
   <div id="pane-boot" hidden>
     <div class="hint" style="margin-bottom:6px">
-      第一次使用：先创建管理员账号。之后由管理员给大家开号（也支持自助注册 + 审批）。
+      首次使用，请先创建管理员账号。其他人可以申请注册，由管理员审批。
     </div>
-    <label>管理员用户名</label><input id="b-name" autocomplete="username">
-    <label>密码（至少 6 位）</label><input id="b-pwd" type="password" autocomplete="new-password">
+    <label for="b-name">管理员用户名</label><input id="b-name" autocomplete="username">
+    <label for="b-pwd">密码（至少 6 位）</label><input id="b-pwd" type="password" autocomplete="new-password">
     <button id="b-go">创建管理员并登录</button>
   </div>
 
@@ -56,13 +58,13 @@
       <button id="t-login" class="on">登录</button>
       <button id="t-reg">注册</button>
     </div>
-    <label>用户名</label><input id="l-name" autocomplete="username">
-    <label>密码</label><input id="l-pwd" type="password" autocomplete="current-password">
+    <label for="l-name">用户名</label><input id="l-name" autocomplete="username">
+    <label for="l-pwd">密码</label><input id="l-pwd" type="password" autocomplete="current-password">
     <button id="l-go">登录</button>
     <div class="hint" style="margin-top:10px">
-      还没账号？点上面「注册」自助申请，管理员审批后即可使用。<br>
+      注册后，等管理员通过申请就能登录。<br>
       <a href="/search?skip=1">先跳过登录，直接进入界面</a>
-      （强制登录会在 P2/P3 和接口拦截一起启用）
+
     </div>
   </div>
 

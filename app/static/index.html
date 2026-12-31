@@ -4,6 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>EmbeddingGemma 2 本地服务</title>
+<link rel="stylesheet" href="/static/settings-page.css">
 <style>
   :root{
     --bg:#0f1420; --panel:#171e2e; --panel2:#1e2739; --line:#2b3648;
@@ -46,8 +47,10 @@
   .err{color:#ff9c9c}
   .hidden{display:none}
 </style>
+<link rel="stylesheet" href="/static/fluent.css">
+<script src="/static/fluent.js"></script>
 </head>
-<body>
+<body class="lx-index">
 <header>
   <h1>EmbeddingGemma 2 · 本地嵌入服务</h1>
   <span id="status" class="badge">连接中…</span>
@@ -59,9 +62,9 @@
 
 <main>
   <div class="tabs">
-    <div class="tab active" data-tab="text">文本嵌入</div>
-    <div class="tab" data-tab="multi">多模态嵌入</div>
-    <div class="tab" data-tab="sim">相似度对比</div>
+    <button class="tab active" data-tab="text">文本嵌入</button>
+    <button class="tab" data-tab="multi">多模态嵌入</button>
+    <button class="tab" data-tab="sim">相似度对比</button>
   </div>
 
   <!-- 文本嵌入 -->
@@ -227,7 +230,7 @@ const esc = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>':
 // 文本嵌入
 $('#t-go').onclick = async () => {
   const texts = $('#t-input').value.split('\n').map((s) => s.trim()).filter(Boolean);
-  if (!texts.length) return alert('请输入文本');
+  if (!texts.length) return lxNotice('请输入文本');
   const out = $('#t-out'); out.innerHTML = '<p class="hint">计算中…</p>'; $('#t-go').disabled = true;
   const body = { input: texts, prompt_name: $('#t-prompt').value };
   const dim = $('#t-dim').value; if (dim) body.dimensions = +dim;
@@ -257,7 +260,7 @@ $('#t-copy').onclick = () => {
   if (dim) payload.dimensions = +dim;
   const cmd = 'curl http://127.0.0.1:8199/v1/embeddings -H "Content-Type: application/json" -d "' +
     JSON.stringify(payload).replace(/"/g, '\\"') + '"';
-  navigator.clipboard.writeText(cmd).then(() => alert('已复制到剪贴板'));
+  navigator.clipboard.writeText(cmd).then(() => lxNotice('已复制到剪贴板'));
 };
 
 // 多模态

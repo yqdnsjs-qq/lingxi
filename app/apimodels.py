@@ -120,6 +120,8 @@ def fetch_models(base_url: str, api_key: str = "", headers: dict | None = None,
     import time as _t
     import urllib.request
 
+    from .vlm_client import openai_models_url
+
     base = str(base_url or "").strip().rstrip("/")
     if not base:
         return []
@@ -133,7 +135,7 @@ def fetch_models(base_url: str, api_key: str = "", headers: dict | None = None,
             hdr["Authorization"] = "Bearer " + str(api_key)
         for k, v in (headers or {}).items():
             hdr[str(k)] = str(v)
-        req = urllib.request.Request(base + "/models", headers=hdr)
+        req = urllib.request.Request(openai_models_url(base), headers=hdr)
         with urllib.request.urlopen(req, timeout=timeout) as r:
             data = json.loads(r.read().decode("utf-8", "replace"))
         for m in (data.get("data") or data.get("models") or []):

@@ -26,7 +26,11 @@ import logging
 import socket
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
+import uuid
+
+from .version import VERSION
 
 log = logging.getLogger("eg2.vlm")
 
@@ -112,8 +116,42 @@ _UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
        "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
 
 
+def _opencode_go_root(url: str) -> str:
+    """识别 OpenCode Go 官方地址及仍受支持的旧地址。"""
+    try:
+        target = urllib.parse.urlsplit(url)
+        if (target.scheme != "https" or target.hostname != "opencode.ai"
+                or target.port not in (None, 443) or target.username is not None
+                or target.query or target.fragment):
+            return ""
+    except ValueError:
+        return ""
+    for path in ("/inference/go", "/zen/go"):
+        if target.path == path or target.path.startswith(path + "/"):
+            return "https://opencode.ai" + path
+    return ""
+
+
+def _openai_base(base_url: str) -> str:
+    url = base_url.rstrip("/")
+    root = _opencode_go_root(url)
+    if root:
+        url = url.removesuffix("/chat/completions")
+        if url == root:
+            return "https://opencode.ai/inference/go/openai/v1"
+    return url
+
+
+def openai_models_url(base_url: str) -> str:
+    """OpenCode Go 的模型目录与对话接口使用不同的路径。"""
+    if _opencode_go_root(base_url):
+        return "https://opencode.ai/inference/go/v1/models"
+    return base_url.rstrip("/") + "/models"
+
+
 def _headers(api_key: str | None, json_body: bool = True,
-             extra: dict | None = None) -> dict:
+             extra: dict | None = None, *, url: str = "",
+             session_id: str | None = None) -> dict:
     # ⚠ 2026-10-23：`extra` 传进来的可能是**JSON 字符串**（偏好里存的就是字符串），
     #   直接 `.items()` 会抛 "'str' object has no attribute 'items'"，报错长这样：
     #   `外部模型调用失败：'str' object has no attribute 'items'` ✗
@@ -140,6 +178,13 @@ def _headers(api_key: str | None, json_body: bool = True,
     for k, val in (extra or {}).items():
         if k and val is not None:
             h[str(k)] = str(val)
+    if _opencode_go_root(url):
+        # 旧连接可能保存了固定标识。实际推理按每个对话分配，查模型清单则不用会话。
+        h = {key: value for key, value in h.items()
+             if key.lower() not in ("user-agent", "x-opencode-session")}
+        h["User-Agent"] = f"lingxi/{VERSION}"
+        if json_body:
+            h["x-opencode-session"] = session_id or f"ses_{uuid.uuid4().hex}"
     return h
 
 
@@ -179,7 +224,7 @@ def caption_one(base_url: str, model: str, image, timeout: int = 180,
     """
     b64 = _b64_of(image, max_side)
     ask = prompt or PROMPT
-    url = base_url.rstrip("/")
+    url = _openai_base(base_url)
 
     # OpenAI 兼容接口：路径里带 /v1
     if url.endswith("/v1") or "/v1/" in url:
@@ -199,7 +244,7 @@ def caption_one(base_url: str, model: str, image, timeout: int = 180,
         data = json.dumps(body).encode("utf-8")
         req = urllib.request.Request(
             endpoint, data=data, method="POST",
-            headers=_headers(api_key, True, extra_headers))
+            headers=_headers(api_key, True, extra_headers, url=url))
         try:
             with _open(req, timeout=timeout) as resp:
                 out = json.loads(resp.read())
@@ -267,7 +312,7 @@ def caption_one(base_url: str, model: str, image, timeout: int = 180,
 def probe(base_url: str, timeout: int = 90, api_key: str | None = None,
           extra_headers: dict | None = None) -> dict:
     """看看这个地址上有什么模型，并判断哪些可能能看图。"""
-    url = base_url.rstrip("/")
+    url = _openai_base(base_url)
 
     # 有些网关（尤其挂了 Cloudflare 的）建立连接就要几十秒，
     # 而且经常随机超时。所以给足超时，并且自动重试几次。
@@ -292,8 +337,8 @@ def _probe_once(url: str, timeout: int, api_key: str | None,
         if url.endswith("/v1") or "/v1/" in url:
             try:
                 req = urllib.request.Request(
-                    url.rstrip("/") + "/models",
-                    headers=_headers(api_key, False, extra_headers))
+                    openai_models_url(url),
+                    headers=_headers(api_key, False, extra_headers, url=url))
                 with _open(req, timeout=timeout) as r:
                     d = json.loads(r.read())
                 models = [x.get("id") for x in (d.get("data") or [])]
@@ -321,13 +366,13 @@ def _probe_once(url: str, timeout: int, api_key: str | None,
 def chat_stream(base_url: str, model: str, messages: list, timeout: int = 180,
                 max_tokens: int = 1200, temperature: float = 0.3,
                 api_key: str | None = None,
-                extra_headers: dict | None = None):
+                extra_headers: dict | None = None, *, session_id: str | None = None):
     """流式对话：逐段 yield 文本（解析 SSE 的 data: 行）。
 
     项目主 2026-10-22 要的"流式输出"：长回答不用干等整段返回。
     和 chat_once 只差 `stream: true` + 逐行解析。
     """
-    url = base_url.rstrip("/")
+    url = _openai_base(base_url)
     if not (url.endswith("/v1") or "/v1/" in url):
         raise RuntimeError("外部问答需要 OpenAI 兼容地址（结尾带 /v1）")
     body = {"model": model, "messages": messages, "stream": True,
@@ -335,7 +380,7 @@ def chat_stream(base_url: str, model: str, messages: list, timeout: int = 180,
             "temperature": max(0.0, min(float(temperature), 1.5))}
     req = urllib.request.Request(
         url + "/chat/completions", data=json.dumps(body).encode("utf-8"),
-        method="POST", headers=_headers(api_key, True, extra_headers))
+        method="POST", headers=_headers(api_key, True, extra_headers, url=url, session_id=session_id))
     try:
         with _open(req, timeout=timeout) as resp:
             for raw in resp:
@@ -362,13 +407,13 @@ def chat_stream(base_url: str, model: str, messages: list, timeout: int = 180,
 def chat_once(base_url: str, model: str, messages: list, timeout: int = 600,
               max_tokens: int = 900, temperature: float = 0.2,
               api_key: str | None = None,
-              extra_headers: dict | None = None) -> str:
+              extra_headers: dict | None = None, *, session_id: str | None = None) -> str:
     """通用对话（纯文本）——给知识库问答用外部模型。
 
     和 caption_one 的区别：这个接受完整的 messages 数组，
     所以能把检索到的资料片段 + 问题一起发过去。
     """
-    url = base_url.rstrip("/")
+    url = _openai_base(base_url)
     if not (url.endswith("/v1") or "/v1/" in url):
         raise RuntimeError("外部问答需要 OpenAI 兼容地址（结尾带 /v1）")
     endpoint = url + "/chat/completions"
@@ -377,7 +422,7 @@ def chat_once(base_url: str, model: str, messages: list, timeout: int = 600,
             "temperature": max(0.0, min(float(temperature), 1.5))}
     req = urllib.request.Request(
         endpoint, data=json.dumps(body).encode("utf-8"), method="POST",
-        headers=_headers(api_key, True, extra_headers))
+        headers=_headers(api_key, True, extra_headers, url=url, session_id=session_id))
     try:
         with _open(req, timeout=timeout) as resp:
             out = json.loads(resp.read())

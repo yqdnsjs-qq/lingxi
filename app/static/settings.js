@@ -4,12 +4,13 @@
   const CSS = `
   .eg2s{font:14px/1.6 "Segoe UI","Microsoft YaHei",system-ui,sans-serif;color:var(--fg,#e7ecf5)}
   .eg2s *{box-sizing:border-box}
+  .eg2s [hidden]{display:none !important}
   .eg2s .head{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
   .eg2s .sum{font-size:13px;color:var(--fg,#e7ecf5)}
   .eg2s .sum b{color:var(--accent,#5b9dff);font-weight:600}
   .eg2s .modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin-top:12px}
   .eg2s .mode{background:var(--panel2,#1e2739);border:1px solid var(--line,#2b3648);border-radius:10px;
-              padding:12px 14px;cursor:pointer;transition:.15s;position:relative}
+              padding:12px 14px;cursor:pointer;transition:.15s;position:relative;text-align:left;color:var(--fg,#e7ecf5)}
   .eg2s .mode:hover{border-color:var(--accent,#5b9dff)}
   .eg2s .mode.active{border-color:var(--accent,#5b9dff);box-shadow:0 0 0 1px var(--accent,#5b9dff) inset;
                      background:rgba(91,157,255,.10)}
@@ -63,6 +64,12 @@
   `;
 
   const EFFECT_LABEL = { reload: '需重载模型', reindex: '需重建索引' };
+  const DEFERRED_LABEL = {
+    'search.index_dim': '仅新添加的文件夹',
+    'search.auto_scan_on_start': '下次启动服务',
+    'server.open_browser': '下次启动服务',
+    'multi.local_strict': '重启本机服务后',
+  };
 
   function injectCss() {
     if (document.getElementById('eg2s-css')) return;
@@ -89,26 +96,27 @@
   function mount(containerId, options) {
     injectCss();
     const opts = options || {};
-    const collapsed = opts.collapsed !== false;      // 默认收起，页面更紧凑
+    const sectionOnly = Boolean(opts.keys);
+    const collapsed = !sectionOnly && opts.collapsed !== false;
     const box = document.getElementById(containerId);
     if (!box) return;
     box.classList.add('eg2s');
     box.innerHTML = `
-      <div class="banner" id="eg2s-banner"></div>
+      <div class="banner" data-settings-control="banner"></div>
       <div class="head">
-        <span class="sum" id="eg2s-sum">读取中…</span>
+        <span class="sum" data-settings-control="sum"${sectionOnly ? ' hidden' : ''}>读取中…</span>
         <span style="flex:1"></span>
-        <span class="msg" id="eg2s-msg"></span>
-        <button class="btn ghost" id="eg2s-fold">${collapsed ? '展开调整 ▾' : '收起 ▴'}</button>
+        <span class="msg" data-settings-control="msg" role="status"></span>
+        <button type="button" class="btn ghost" data-settings-control="fold"${sectionOnly ? ' hidden' : ''}>${collapsed ? '展开调整' : '收起'}</button>
       </div>
-      <div id="eg2s-main" ${collapsed ? 'hidden' : ''}>
-        <div class="modes" id="eg2s-modes"></div>
+      <div data-settings-control="main" ${collapsed ? 'hidden' : ''}>
+        <div class="modes" data-settings-control="modes"${sectionOnly ? ' hidden' : ''}></div>
+        <div class="groups" data-settings-control="detail"${sectionOnly ? '' : ' hidden'}></div>
         <div class="row">
-          <button class="btn ghost" id="eg2s-toggle">详细设置 ▾</button>
+          <button type="button" class="btn ghost" data-settings-control="toggle"${sectionOnly ? ' hidden' : ''}>详细设置</button>
           <span style="flex:1"></span>
-          <button class="btn" id="eg2s-apply" disabled>应用设置</button>
+          <button type="button" class="btn" data-settings-control="apply" disabled>保存设置</button>
         </div>
-        <div class="groups" id="eg2s-detail" hidden></div>
       </div>`;
 
     let state = null;               // 服务端返回的快照
@@ -116,81 +124,88 @@
     let reloadPolling = null;
 
     const $ = (s) => box.querySelector(s);
-    const msg = (text, cls) => { const el = $('#eg2s-msg'); el.textContent = text || ''; el.className = 'msg ' + (cls || ''); };
+    const msg = (text, cls) => { const el = $('[data-settings-control="msg"]'); el.textContent = text || ''; el.className = 'msg ' + (cls || ''); };
 
     function dirtyKeys() { return Object.keys(draft).filter((k) => draft[k] !== state.values[k]); }
 
     function syncDirty() {
       const n = dirtyKeys().length;
-      $('#eg2s-apply').disabled = n === 0;
-      if (n) msg(`已修改 ${n} 项，点「应用设置」保存`, 'warn');
+      $('[data-settings-control="apply"]').disabled = n === 0;
+      msg(n ? `已修改 ${n} 项，尚未保存` : '', n ? 'warn' : '');
     }
 
     function renderModes() {
-      $('#eg2s-modes').innerHTML = state.presets.map((p) => `
-        <div class="mode ${state.active_preset === p.id ? 'active' : ''}" data-preset="${p.id}">
+      if (sectionOnly) return;
+      $('[data-settings-control="modes"]').innerHTML = state.presets.map((p) => `
+        <button type="button" class="mode ${state.active_preset === p.id ? 'active' : ''}" data-preset="${p.id}">
           <div class="t">${esc(p.name)}
             ${state.active_preset === p.id ? '<span class="tick">✓ 当前</span>' : ''}</div>
           <div class="d">${esc(p.desc)}</div>
-        </div>`).join('') + `
-        <div class="mode ${state.active_preset ? '' : 'active'}" data-preset="">
+        </button>`).join('') + `
+        <button type="button" class="mode ${state.active_preset ? '' : 'active'}" data-preset="">
           <div class="t">自定义
             ${state.active_preset ? '' : '<span class="tick">✓ 当前</span>'}</div>
-          <div class="d">下面的每一项都可以单独调</div>
-        </div>`;
+          <div class="d">逐项选择运行设备和处理方式。</div>
+        </button>`;
     }
 
     function control(item) {
       const value = draft[item.key] !== undefined ? draft[item.key] : state.values[item.key];
+      const id = containerId + '-' + item.key;
       if (item.type === 'switch') {
-        return `<label class="sw"><input type="checkbox" data-key="${item.key}"
+        return `<label class="sw"><input type="checkbox" id="${id}" data-key="${item.key}"
           ${value === 'yes' ? 'checked' : ''}><span class="sl"></span></label>`;
       }
       if (item.type === 'select') {
-        return `<select data-key="${item.key}">${item.options.map((o) =>
+        return `<select id="${id}" data-key="${item.key}">${item.options.map((o) =>
           `<option value="${esc(o.value)}" ${String(o.value) === String(value) ? 'selected' : ''}>
             ${esc(o.label)}</option>`).join('')}</select>`;
       }
       // ★ 2026-11-20：文本项（比如「服务器地址」能填多个、逗号分隔）以前落到 number 上，
       //   浏览器直接报 "The specified value ... cannot be parsed, or is out of range." ✗
       if (item.type === 'text') {
-        return `<input type="text" data-key="${item.key}" value="${esc(value)}"
+        return `<input type="text" id="${id}" data-key="${item.key}" value="${esc(value)}"
           placeholder="${esc(item.placeholder || '')}">`;
       }
-      return `<input type="number" data-key="${item.key}" value="${esc(value)}"
+      return `<input type="number" id="${id}" data-key="${item.key}" value="${esc(value)}"
         min="${item.min}" max="${item.max}" step="${item.step || 1}">`;
     }
 
     function renderDetail() {
-      $('#eg2s-detail').innerHTML = state.schema.map((group) => `
+      const groups = state.schema.filter((group) => !opts.hideSyncSettings || !group.local_only)
+        .map((group) => ({ ...group, items: group.items.filter((item) =>
+          (!opts.keys || opts.keys.includes(item.key)) && !opts.excludeKeys?.includes(item.key)) }))
+        .filter((group) => group.items.length);
+      $('[data-settings-control="detail"]').innerHTML = groups.map((group) => `
         <div class="group">
-          <div class="h">${esc(group.group)}${group.note ? ' · ' + esc(group.note) : ''}</div>
+          ${sectionOnly ? '' : `<div class="h">${esc(group.group)}${group.note ? ' · ' + esc(group.note) : ''}</div>`}
           ${group.items.map((item) => `
-            <div class="item">
-              <span class="lab">${esc(item.label)}
-                ${item.effect !== 'live'
-                  ? `<span class="badge ${item.effect}">${EFFECT_LABEL[item.effect] || ''}</span>` : ''}
-              </span>
-              <span class="ctl">${control(item)}</span>
-              <span class="hp">${esc(item.help || '')}</span>
+            <div class="setting-row">
+              <div><label for="${containerId}-${item.key}">${esc(item.label)}</label>
+                ${EFFECT_LABEL[item.effect] || DEFERRED_LABEL[item.key]
+                  ? `<span class="badge ${item.effect}">${esc(EFFECT_LABEL[item.effect] || DEFERRED_LABEL[item.key])}</span>` : ''}
+                <p>${esc(item.help || '')}</p>
+              </div>
+              <div class="setting-control">${control(item)}</div>
             </div>`).join('')}
         </div>`).join('');
     }
 
     function banner(kind, text, buttons) {
-      const el = $('#eg2s-banner');
+      const el = $('[data-settings-control="banner"]');
       el.className = 'banner show ' + kind;
       el.innerHTML = `<span>${esc(text)}</span><span style="flex:1"></span>` +
         buttons.map((b) => `<button class="btn ${b.ghost ? 'ghost' : ''}" data-act="${b.act}">${esc(b.label)}</button>`).join('');
     }
 
-    function hideBanner() { $('#eg2s-banner').className = 'banner'; }
+    function hideBanner() { $('[data-settings-control="banner"]').className = 'banner'; }
 
     function renderSummary() {
+      if (sectionOnly) return;
       const preset = state.presets.find((p) => p.id === state.active_preset);
       const modeName = preset ? preset.name : '自定义';
       const idx = state.index || {};
-      $('#eg2s-sum').innerHTML =
+      $('[data-settings-control="sum"]').innerHTML =
         `当前模式：<b>${esc(modeName)}</b> · ${esc(state.model.device || '')} / ${esc(state.model.dtype || '')}` +
         ` · ${esc(state.values['model.modality'] || '')}` +
         (idx.files !== undefined ? ` · 已索引 ${idx.files} 个文件` : '');
@@ -203,7 +218,7 @@
       renderDetail();
       renderSummary();
       syncDirty();
-      if (state.model.reloading) {
+      if (!sectionOnly && state.model.reloading) {
         banner('reload', '模型正在重新加载…', []);
         startReloadPolling();
       } else {
@@ -236,7 +251,9 @@
       const mode = ev.target.closest('[data-preset]');
       if (mode) {
         const id = mode.dataset.preset;
-        if (!id) { $('#eg2s-detail').hidden = false; $('#eg2s-toggle').textContent = '详细设置 ▴'; return; }
+        if (!id) { $('[data-settings-control="detail"]').hidden = false; $('[data-settings-control="toggle"]').textContent = '收起详细设置'; return; }
+        const preset = state.presets.find((item) => item.id === id);
+        if (!preset || !await lxConfirm(`切换到「${preset.name}」？\n\n${preset.desc}\n\n这也会调整扫描默认值。`)) return;
         try {
           msg('正在切换模式…');
           const r = await post('/api/settings', { preset: id });
@@ -280,46 +297,48 @@
         }
       }
 
-      if (ev.target.id === 'eg2s-fold') {
-        const main = $('#eg2s-main');
+      if (ev.target.dataset.settingsControl === 'fold') {
+        const main = $('[data-settings-control="main"]');
         main.hidden = !main.hidden;
-        ev.target.textContent = main.hidden ? '展开调整 ▾' : '收起 ▴';
+        ev.target.textContent = main.hidden ? '展开调整' : '收起';
         return;
       }
 
-      if (ev.target.id === 'eg2s-toggle') {
-        const d = $('#eg2s-detail');
+      if (ev.target.dataset.settingsControl === 'toggle') {
+        const d = $('[data-settings-control="detail"]');
         d.hidden = !d.hidden;
-        ev.target.textContent = d.hidden ? '详细设置 ▾' : '详细设置 ▴';
+        ev.target.textContent = d.hidden ? '详细设置' : '收起详细设置';
         return;
       }
 
-      if (ev.target.id === 'eg2s-apply') {
+      if (ev.target.dataset.settingsControl === 'apply') {
         const keys = dirtyKeys();
         if (!keys.length) return;
         const values = {};
         keys.forEach((k) => { values[k] = draft[k]; });
 
-        const dimChanged = values['search.index_dim'] !== undefined;
-        if (dimChanged && !confirm('修改索引向量维度会清空现有索引，需要重新建立。确定继续吗？')) return;
-
         try {
-          $('#eg2s-apply').disabled = true;
+          $('[data-settings-control="apply"]').disabled = true;
           const r = await post('/api/settings', { values });
           await load();
+          const deferred = [...new Set(keys.map((key) => DEFERRED_LABEL[key]).filter(Boolean))];
+          const saved = deferred.length ? '；生效时机：' + deferred.join('、') : '';
           if (r.need_reindex) {
             banner('reindex', r.message || '索引已清空，需要重建', [
               { act: 'reindex', label: '全部重建索引' }, { act: 'later', label: '稍后', ghost: true }]);
-            msg('设置已保存，但需要重建索引', 'warn');
+            msg('设置已保存，需重建索引' + saved, 'warn');
           } else if (r.need_reload) {
             banner('reload', r.message || '需要重新加载模型', [
               { act: 'reload', label: '立即重载模型' }, { act: 'later', label: '稍后', ghost: true }]);
-            msg('设置已保存，需重载模型生效', 'warn');
+            msg('设置已保存，需重载模型生效' + saved, 'warn');
           } else {
-            msg('设置已保存，立即生效', 'ok');
+            msg(deferred.length ? '设置已保存' + saved : '设置已保存，立即生效', 'ok');
           }
           if (window.EG2OnSettingsChanged) window.EG2OnSettingsChanged();
-        } catch (e) { msg(e.message, 'bad'); }
+        } catch (e) {
+          $('[data-settings-control="apply"]').disabled = false;
+          msg('保存未完成。' + e.message, 'bad');
+        }
       }
     });
 
@@ -339,7 +358,10 @@
     });
 
     load().catch((e) => msg('读取设置失败：' + e.message, 'bad'));
-    return { reload: load };
+    return {
+      reload: load,
+      refresh: () => (state && !dirtyKeys().length ? load().catch(() => {}) : undefined),
+    };
   }
 
   window.EG2Settings = { mount };

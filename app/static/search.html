@@ -7,48 +7,8 @@
 <title>宇之语 · 灵犀 · 本地文件与知识中枢</title>
 
 <link rel="stylesheet" href="/static/app.e15c143a3e2f.css">
+<link rel="stylesheet" href="/static/settings-page.css">
 <style>
-/* ===== 左栏（仿 DSH，2026-11-20 项目主） ===== */
-body{min-height:100vh}
-.layout{display:flex;align-items:flex-start;gap:12px;padding:12px 16px 0}
-#tabbar.rail{position:sticky;top:12px;display:flex;flex-direction:column;gap:4px;
-  width:212px;flex:0 0 auto;margin:0;padding:8px;background:var(--panel);
-  border:1px solid var(--line);border-radius:14px;height:calc(100vh - 100px);min-height:320px}
-#tabbar.rail button{display:flex;align-items:center;gap:10px;width:100%;
-  padding:10px 12px;white-space:nowrap;overflow:hidden;text-align:left}
-#tabbar.rail .ic{width:22px;flex:0 0 auto;text-align:center;font-size:16px}
-#tabbar.rail .rail-gap{flex:1 1 auto;min-height:14px}
-#rail-toggle{position:absolute;left:236px;top:0;width:auto;height:auto;padding:2px 6px;
-  background:transparent;border:0;color:var(--muted);font-size:12px;cursor:pointer;display:none}
-body.rail-min .layout{padding-left:10px}
-body.rail-min #tabbar.rail{width:60px;padding:6px}
-body.rail-min #tabbar.rail button{justify-content:center;padding:10px 0}
-body.rail-min #tabbar.rail .tx{display:none}
-body.rail-min #tabbar.rail i{display:none}
-main{flex:1 1 auto;min-width:0;max-width:none;margin:0;padding:6px 6px 70px}
-/* 折叠把手：贴在左栏标题上的小箭头 */
-#tabbar.rail .rail-fold{display:flex;align-items:center;justify-content:flex-end;
-  height:26px;margin:-2px 2px 2px;border:0;background:transparent;color:var(--muted);
-  cursor:pointer;font-size:12px;width:auto;padding:0}
-#tabbar.rail .rail-fold:hover{color:var(--fg);background:transparent}
-body.rail-min #tabbar.rail .rail-fold{justify-content:center}
-@media (max-width:760px){
-  .layout{padding:8px 8px 0}
-  #tabbar.rail{width:60px;padding:6px}
-  #tabbar.rail .tx{display:none}
-  main{padding:4px 2px 60px}
-}
-
-/* ===== 外观（浅色/深色/跟随系统，2026-11-20 项目主） ===== */
-html[data-theme="light"]{
-  --bg:#f4f6fb; --panel:#ffffff; --panel2:#eef2f8; --line:#d6dde9;
-  --fg:#1b2230; --muted:#5d6a80; --accent:#2f6fed; --ok:#12a06a; --warn:#b26b00; --bad:#c62828;
-}
-html[data-theme="light"] .badge{background:#e6ecf7;color:#41506a}
-html[data-theme="light"] .badge.ok{background:rgba(18,160,106,.14);color:#0b7d52}
-html[data-theme="light"] .badge.err{background:rgba(198,40,40,.12);color:#a31616}
-html[data-theme="light"] .badge.mode{background:rgba(47,111,237,.12);color:#1f57c0}
-html[data-theme="light"] header{background:#fff}
 .theme-grid{display:flex;gap:12px;flex-wrap:wrap}
 .theme-op{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;
   min-width:152px;padding:18px 26px;background:var(--panel2);border:1px solid var(--line);
@@ -59,8 +19,10 @@ html[data-theme="light"] header{background:#fff}
 .theme-op.on .tico{color:var(--accent)}
 </style>
 
+<link rel="stylesheet" href="/static/fluent.css">
+<script src="/static/fluent.js"></script>
 </head>
-<body>
+<body class="lx-search">
 <div id="eg2-errbar" style="display:none;position:fixed;left:0;right:0;bottom:0;z-index:99999;background:#5a1f1f;color:#ffd9d9;padding:9px 14px;font:12.5px/1.6 Consolas,monospace;max-height:38vh;overflow:auto;border-top:2px solid #ff8f8f"><b>页面出错了（把下面这段发给开发者就能定位）</b><button id="eg2-errclose" style="float:right;background:#7a2c2c;color:#fff;border:0;border-radius:6px;padding:2px 10px;cursor:pointer">关闭</button><div id="eg2-errbody" style="margin-top:6px;white-space:pre-wrap"></div></div>
 
 <!-- 服务已停止时的全屏提示（默认隐藏） -->
@@ -83,68 +45,47 @@ html[data-theme="light"] header{background:#fff}
   </div>
 </div>
 <header>
-  <h1 style="display:flex;align-items:center;gap:10px;margin:0"><img src="/static/logo-128.png" alt="" style="width:34px;height:34px;object-fit:contain"><span style="display:flex;flex-direction:column;line-height:1.15"><span style="font-size:19px;font-weight:700">宇之语 · 灵犀</span><span style="font-size:11.5px;font-weight:400;opacity:.62;letter-spacing:.3px">本地文件与知识中枢</span></span></h1>
+  <h1><img src="/static/logo-128.png" alt="" width="24" height="24">灵犀</h1>
+  <div id="settings-top-nav"></div>
   <span id="status" class="badge">连接中…</span>
-  <span id="stat-badge" class="badge"></span>
+
   <span id="desktop-warn" class="badge err" hidden></span>
   <span style="flex:1"></span>
-  <span class="hdr-links">
+  <details class="hdr-links"><summary>开发工具</summary><div>
     <a href="/" style="color:var(--accent)">嵌入测试页</a>
-    <a href="/docs" target="_blank" style="color:var(--accent)">API 文档</a>
-  </span>
+    <a href="/docs" target="_blank" style="color:var(--accent)">接口文档</a>
+  </div></details>
   <!-- ★ 2026-10-23 项目主："界面上要标出版本号，不然分不清要不要升级" -->
-  <a id="ver-chip" class="verchip" href="#" title="版本号（点一下看 build 时间）">v…</a>
+  <a id="ver-chip" class="verchip" href="#" title="关于软件和更新">v…</a>
   <!-- 用户牌固定挂在这里（原来用 position:fixed 浮在右上角，会压住上面两个链接 ✗ 2026-10-22 改） -->
   <div id="eg2-user-slot" class="hdr-user"></div>
 </header>
-  <!-- 左栏（仿 DSH）：上面 聊天/搜索/知识库，下面 设置；文件夹已并入设置（2026-11-20 项目主） -->
+
   <div class="layout">
-  <nav class="tabbar rail" id="tabbar">
+  <nav class="tabbar rail" id="tabbar" aria-label="灵犀主导航">
     <button class="rail-fold" id="rail-fold" title="收起/展开左栏">«</button>
-    <button data-tab="chat2" title="聊天"><span class="ic">💬</span><span class="tx">聊天</span></button>
-    <button data-tab="search" class="on" title="搜索"><span class="ic">🔍</span><span class="tx">搜索</span></button>
-    <button data-tab="kb" title="知识库"><span class="ic">📚</span><span class="tx">知识库</span></button>
+    <button data-tab="chat2" title="聊天"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 17 3 21V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4ZM8 8h8M8 12h5"/></svg><span class="tx">聊天</span></button>
+    <button data-tab="search" class="on" title="搜索"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6"/></svg><span class="tx">搜索</span></button>
+    <button data-tab="kb" title="知识库"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1Zm0 0v14"/></svg><span class="tx">知识库</span></button>
     <div class="rail-gap"></div>
-    <button data-tab="settings" title="设置"><span class="ic">⚙</span><span class="tx">设置</span></button>
+    <button data-tab="settings" title="设置"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3 9 5 7 6 4 6 2 10l2 2v1l-2 2 2 4 3-1 2 1 1 3h4l1-3 2-1 3 1 2-4-2-2v-2l2-2-2-4-3 1-2-1-1-3h-4Zm5.5 9a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0Z"/></svg><span class="tx">设置</span></button>
   </nav>
 
 
 <main>
-  <!-- 索引进度 -->
-  <section class="tabpane" data-pane="search">
-  <div class="card" id="progress-card" data-view="personal admin">
-    <h2>索引状态</h2>
-    <div id="progress-text" class="hint"></div>
-    <div class="bar"><div id="progress-bar"></div></div>
-    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-      <span id="progress-detail" class="hint"></span>
-      <span style="flex:1"></span>
-      <button class="ghost tiny" id="start-index"
-              title="开始（或继续）索引：已经建好的部分会跳过，不会重做">▶ 开始索引</button>
-      <button class="ghost tiny" id="cancel-index"
-              title="暂停当前索引：已建好的部分会保留，点「开始索引」接着跑">⏸ 暂停</button>
-    </div>
-  </div>
-
-  <!-- 搜索 -->
-  <div class="card">
-    <div class="searchbar">
-      <input type="text" id="q" placeholder="用自然语言描述你要找的文件，例如：去年的报销发票 / 关于极光的资料 / 蓝色圆形的产品图" autocomplete="off">
-      <select id="topk">
-        <option value="20">20 条</option>
-        <option value="30" selected>30 条</option>
-        <option value="50">50 条</option>
-        <option value="100">100 条</option>
-      </select>
+  <section class="tabpane" data-pane="search" aria-label="搜索">
+    <div class="page-heading"><h2>搜索</h2><span id="stat-badge" class="hint"></span></div>
+    <div class="search-panel">
+    <div class="searchbar"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6"/></svg>
+      <input type="text" id="q" aria-label="搜索文件" placeholder="输入名称或描述文件内容" autocomplete="off">
       <button id="go">搜索</button>
     </div>
-    <div style="margin-top:10px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-      <select id="folder-filter"><option value="">全部文件夹</option></select>
+    <div class="filters"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18l-7 8v6l-4 2v-8Z"/></svg>      <select id="folder-filter" aria-label="文件夹"><option value="">全部文件夹</option></select>
       <select id="quick-person" title="按人物筛选（可多选）">
-        <option value="">＋ 按人物筛选</option>
+        <option value="">按人物筛选</option>
       </select>
       <span id="picked-chips" style="display:flex;gap:6px;flex-wrap:wrap"></span>
-      <select id="ext-filter">
+      <select id="ext-filter" aria-label="文件类型">
         <option value="">全部类型</option>
         <option value=".pdf">PDF</option>
         <option value=".docx,.doc">Word</option>
@@ -156,73 +97,91 @@ html[data-theme="light"] header{background:#fff}
         <option value=".mp3,.wav,.flac,.m4a">音频</option>
         <option value=".mp4,.mkv,.avi,.mov">视频</option>
       </select>
-      <span id="search-info" class="hint"></span>
+      <select id="topk" aria-label="最多显示的结果数">
+        <option value="20">20 条</option>
+        <option value="30" selected>30 条</option>
+        <option value="50">50 条</option>
+        <option value="100">100 条</option>
+      </select>
+
+      <span id="search-info" class="hint" role="status"></span>
+    </div>
+    </div>
+    <div id="results"></div>
+    <section class="suggestions">
+      <h3>试试这样搜</h3>
+      <div class="examples"><button type="button" class="example" data-query="去年的报销发票"><span class="tile"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2h9l5 5v15H5ZM14 2v6h5M9 12h6m-6 4h5"/></svg></span><span><strong>找文档</strong><small>去年的报销发票</small></span><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button><button type="button" class="example" data-query="蓝色圆形的产品图"><span class="tile"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 4h20v16H2ZM2 17l6-6 6 6 3-3 5 5M17 9a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0Z"/></svg></span><span><strong>找图片</strong><small>蓝色圆形的产品图</small></span><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button><button type="button" class="example" data-query="关于极光形成的资料"><span class="tile"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q8 3 2 5v14q6-2 10 1 4-3 10-1V5q-6-2-10 1Zm0 0v14"/></svg></span><span><strong>按内容找</strong><small>关于极光形成的资料</small></span><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button></div>
+    </section>
+  <div class="card" id="progress-card" data-view="personal admin">
+    <h2>索引状态</h2>
+    <div id="progress-text" class="hint"></div>
+    <div class="bar"><div id="progress-bar"></div></div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <span id="progress-detail" class="hint"></span>
+      <span style="flex:1"></span>
+      <button class="ghost tiny" id="start-index"
+              title="只处理新增或修改的文件">开始索引</button>
+      <button class="ghost tiny" id="cancel-index"
+              title="暂停当前索引：已建好的部分会保留，点「开始索引」接着跑">暂停</button>
     </div>
   </div>
 
-  <!-- 结果 -->
-  <div id="results"></div>
   </section>
 
   <!-- 知识库问答 -->
 
   <section class="tabpane" data-pane="kb">
-  <div class="card" id="kb-card">
-    <h2>知识库问答 <span class="hint" id="kb-status">检查中…</span></h2>
+  <div id="kb-card">
+    <div class="page-heading"><h2>知识库问答</h2><span class="hint" id="kb-status">检查中…</span></div><div class="question-panel">
     <div class="toolrow">
-      <input id="kb-q" placeholder="就你标了「知识库」的文件夹提问，例如：报销上限是多少？"
+      <input id="kb-q" aria-label="向知识库提问" placeholder="输入问题，例如差旅报销上限是多少？"
              style="flex:1;min-width:260px">
       <button id="kb-ask">提问</button>
     </div>
     <div class="toolrow">
-      <label class="ghost tiny" style="cursor:pointer;padding:6px 10px">📎 附图<input type="file" id="kb-img" accept="image/*" multiple hidden></label>
+      <label class="ghost tiny" tabindex="0" role="button" style="cursor:pointer;padding:6px 10px"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 13 16 5a4 4 0 0 1 6 6L12 21A6 6 0 0 1 3 12L14 1M9 12l-2 2a2 2 0 0 0 3 3l8-8"/></svg> 添加图片<input type="file" id="kb-img" accept="image/*" multiple hidden></label>
       <!-- ★ 2026-10-22 项目主："把 Dify 也接进「知识库问答」页，加一个选择开关" -->
       <label class="hint" style="display:flex;align-items:center;gap:6px;cursor:pointer;
              user-select:none;padding:5px 10px;border:1px solid var(--line);border-radius:999px">
         <input type="checkbox" id="kb-dify" style="cursor:pointer">
-        ☁ Dify 一起查
+        同时查询 Dify
       </label>
       <span style="flex:1"></span>
-      <span class="hint">回答用</span>
-      <select id="kb-model" title="选哪个模型回答：本机模型 或 外部 API（两套配置见「设置 → 外部模型」）"></select>
-      <button class="ghost" id="kb-unload" title="把本机对话模型从显卡/内存上摘下来腾地方">卸下本机模型</button>
+      <span class="hint">回答模型</span>
+      <select id="kb-model" title="选哪个模型回答：本机模型 或 外部 API（在「聊天与知识库」中查看配置）"></select>
+      <button class="ghost" id="kb-unload" title="下次提问时会自动重新加载">释放本机模型内存</button>
     </div>
-    <div class="hint" style="margin-top:8px">
-      默认只检索被标为「知识库」的文件夹；勾上 <b>☁ Dify 一起查</b>，就把你在
-      「设置 → 模型与系统设置 → ☁ Dify 知识库」里接的库<b>一起检索</b> ✓<br>
-      回答里 <b>[1] [2]</b> 是本项目知识库的片段，<b>[D1] [D2]</b> 是 Dify 的片段，两套编号各自独立。
-    </div>
-    <div id="kb-guide" class="hint" style="margin:10px 0"></div>
-    <div id="kb-imgs" style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0"></div>
+    <div id="kb-guide" class="hint"></div>
+    <div id="kb-imgs"></div></div>
     <div id="kb-answer"></div>
+    <div class="kb-help"><h3>回答的资料来源</h3><p>灵犀会查找已加入知识库的文件。回答中的 [1]、[2] 对应本机资料，勾选「同时查询 Dify」后，来自 Dify 的资料会标成 [D1]、[D2]。</p></div>
   </div>
 
 
   </section>
 
   <section class="tabpane" data-pane="chat2">
-  <div class="card" id="chat2-card">
-    <h2>💬 聊天 <span class="hint" id="chat2-status"></span></h2>
-    <div style="display:flex;gap:12px;min-height:460px">
+  <div id="chat2-card">
+    <section class="page-heading"><h2>聊天</h2><span class="hint" id="chat2-status"></span></section>
+    <div class="chat-layout">
       <!-- 左：会话列表 -->
-      <div style="width:210px;flex:0 0 210px;display:flex;flex-direction:column;
-                  border-right:1px solid var(--line);padding-right:10px">
-        <button id="chat2-new" style="margin-bottom:8px">＋ 新对话</button>
+      <div class="history">
+        <button id="chat2-new" style="margin-bottom:8px"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M12 4v16"/></svg> 新对话</button>
         <div id="chat2-convs" style="flex:1;overflow:auto;display:flex;
              flex-direction:column;gap:4px"></div>
       </div>
       <!-- 右：消息 + 输入 -->
       <div style="flex:1;display:flex;flex-direction:column;min-width:0">
-        <div id="chat2-msgs" style="flex:1;overflow:auto;display:flex;
+        <div id="chat2-msgs" role="log" aria-label="对话内容" style="flex:1;overflow:auto;display:flex;
              flex-direction:column;gap:10px;padding:4px 2px"></div>
         <div id="chat2-atts" style="display:none;flex-wrap:wrap;gap:8px;
              margin-bottom:8px"></div>
-        <div style="display:flex;gap:8px">
+        <div class="composer">
           <button id="chat2-att" class="ghost" title="上传图片或文件"
-                  style="align-self:flex-end;font-size:17px;padding:6px 10px">📎</button>
+                  style="align-self:flex-end;font-size:17px;padding:6px 10px" aria-label="上传图片或文件"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 13 16 5a4 4 0 0 1 6 6L12 21A6 6 0 0 1 3 12L14 1M9 12l-2 2a2 2 0 0 0 3 3l8-8"/></svg></button>
           <input type="file" id="chat2-file" multiple style="display:none"
                  accept="image/*,.pdf,.txt,.md,.docx,.xlsx,.csv,.json">
-          <textarea id="chat2-input" rows="2" placeholder="说点什么…（Enter 发送，Shift+Enter 换行）"
+          <textarea id="chat2-input" aria-label="输入消息" rows="2" placeholder="输入消息，按 Enter 发送，Shift + Enter 换行"
                     style="flex:1;resize:vertical;padding:9px 11px;border-radius:10px;
                            border:1px solid var(--line);background:var(--panel2);
                            color:var(--fg);font:inherit"></textarea>
@@ -233,30 +192,30 @@ html[data-theme="light"] header{background:#fff}
              margin-top:8px;padding:8px 11px;border-radius:10px;
              background:var(--panel2);border:1px solid var(--line);flex-wrap:wrap">
           <label style="display:flex;align-items:center;gap:6px;font-size:12.5px">
-            🤖 模型
-            <select id="chat2-model" title="用哪个模型回答：本机已部署的，或你配的 API"
+            模型
+            <select id="chat2-model" title="选择本机模型或外部连接"
                     style="padding:3px 6px;border-radius:6px;border:1px solid var(--line);
                            background:var(--panel2);color:var(--fg);max-width:260px">
-              <option value="">默认（设置里的那套）</option>
+              <option value="">使用默认模型</option>
             </select>
           </label>
           <label style="display:flex;align-items:center;gap:6px;cursor:pointer;
                         font-size:12.5px;user-select:none">
             <input type="checkbox" id="chat2-web" style="cursor:pointer">
-            🌐 联网搜索
+            联网搜索
           </label>
           <label style="display:flex;align-items:center;gap:6px;cursor:pointer;
                         font-size:12.5px;user-select:none">
             <input type="checkbox" id="chat2-dify" style="cursor:pointer">
-            ☁ Dify
+            Dify
           </label>
           <label style="display:flex;align-items:center;gap:6px;cursor:pointer;
                         font-size:12.5px;user-select:none">
             <input type="checkbox" id="chat2-kb" style="cursor:pointer">
-            📚 接知识库
+            查询知识库
           </label>
           <button class="ghost tiny" id="chat2-export" title="把这个对话导出成文件">
-            ⬇ 导出
+            导出
           </button>
           <span class="hint" id="chat2-tip" style="margin-left:auto"></span>
         </div>
@@ -268,96 +227,133 @@ html[data-theme="light"] header{background:#fff}
 
 
   <section class="tabpane" data-pane="settings">
-  <!-- 文件夹从主标签挪进设置（2026-11-20 项目主） -->
-  <!-- 设置页按用途分 4 类（2026-10-22 项目主："功能最好归类，不要分散了"；
-       顺序与命名由项目主定：服务器与共享 / 模型与系统设置 / 人物命名 / 备份与恢复）。 -->
-  <div class="subnav" id="set-nav">
-    <button data-grp="folders" class="on">📁 文件夹</button>
-    <button data-grp="server">🌐 服务器与共享</button>
-    <button data-grp="model">🧠 模型与系统设置</button>
-    <button data-grp="people">👤 人物命名</button>
-    <button data-grp="backup">💾 备份与恢复</button>
-    <button data-grp="theme">🎨 外观</button>
-  </div>
+  <div class="settings-layout">
+  <nav id="set-nav" aria-label="设置分类">
+    <button type="button" data-grp="overview" class="on" aria-current="page"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10 12 2l9 8v10H15v-7H9v7H3Z"/></svg>概览</button>
+    <button type="button" data-grp="folders"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7V5q0-1 2-1h5l3 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2ZM2 9h20"/></svg>文件与搜索</button>
+    <div id="folder-settings-nav" class="settings-subnav" aria-label="文件与搜索" hidden>
+      <button type="button" data-folder-view="list">文件夹</button>
+      <button type="button" data-folder-view="tasks" data-view="personal admin">扫描任务</button>
+      <button type="button" data-folder-view="defaults" data-view="personal admin">扫描默认值</button>
+      <button type="button" data-folder-view="ocr" data-view="personal admin">扫描件文字识别</button>
+      <button type="button" data-folder-view="captions" data-view="personal admin">图片描述</button>
+    </div>
+    <button type="button" data-grp="model"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 17 3 21V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4ZM8 8h8M8 12h5"/></svg>聊天与知识库</button>
+    <button type="button" data-grp="server"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v6H3Zm0 10h18v6H3ZM6 7h1m-1 10h1"/></svg>连接与共享</button>
+    <button type="button" data-grp="people"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM3 20v-1a8 6 0 0 1 16 0v1Zm15-16q5 3 0 7m2 3q3 2 2 6"/></svg>人物与照片</button>
+    <button type="button" data-grp="theme"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 3v18m3-17v16m3-14v12"/></svg>外观</button>
+    <button type="button" data-grp="backup" data-view="personal admin"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5v5h5m-5 0a9 9 0 1 1 1 7m8-10v6l4 2"/></svg>备份与维护</button>
+    <button type="button" data-grp="about"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 11v6M12 7v1"/></svg>关于软件</button>
+  </nav>
   <div id="set-groups">
+    <section class="grp on" data-grp="overview" aria-labelledby="settings-heading">
+      <h2 class="settings-title" id="settings-heading">设置</h2>
+      <p class="settings-intro">管理文件、模型、连接和备份</p>
+      <h3 class="settings-section-title">常用操作</h3>
+      <div class="settings-shortcuts">
+        <button type="button" class="settings-shortcut" data-settings-go="folders" data-settings-click="add-folder" data-view="personal admin">
+          <span class="settings-shortcut-icon" aria-hidden="true"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 7V5q0-1 2-1h5l3 3h8q2 0 2 2v9q0 2-2 2H4q-2 0-2-2ZM2 9h20"/></svg></span>
+          <span><strong>添加文件夹</strong><small>让这些文件可以被搜索</small></span><span class="settings-chevron" aria-hidden="true"></span>
+        </button>
+        <button type="button" class="settings-shortcut" data-settings-go="model">
+          <span class="settings-shortcut-icon" aria-hidden="true"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 17 3 21V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v6a4 4 0 0 1-4 4ZM8 8h8M8 12h5"/></svg></span>
+          <span><strong>更换聊天模型</strong><small>选择回答问题的模型</small></span><span class="settings-chevron" aria-hidden="true"></span>
+        </button>
+        <button type="button" class="settings-shortcut" data-settings-go="server" data-settings-focus="sync-server" data-view="personal admin">
+          <span class="settings-shortcut-icon" aria-hidden="true"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v6H3Zm0 10h18v6H3ZM6 7h1m-1 10h1"/></svg></span>
+          <span><strong>连接服务器</strong><small>设置资料上传和共享</small></span><span class="settings-chevron" aria-hidden="true"></span>
+        </button>
+        <button type="button" class="settings-shortcut" data-settings-go="theme">
+          <span class="settings-shortcut-icon" aria-hidden="true"><svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 3v18m3-17v16m3-14v12"/></svg></span>
+          <span><strong>切换深浅色</strong><small>选择浅色、深色或跟随系统</small></span><span class="settings-chevron" aria-hidden="true"></span>
+        </button>
+      </div>
+      <h3 class="settings-section-title">当前状态</h3>
+      <div class="settings-status">
+        <div class="settings-status-item"><strong>文件索引</strong><span id="settings-index-status" aria-live="polite">正在读取…</span></div>
+        <div class="settings-status-item"><strong>服务器</strong><span id="settings-server-status" aria-live="polite">正在读取…</span></div>
+        <button type="button" class="settings-status-item" data-settings-go="backup" data-view="personal admin">
+          <strong>最近备份</strong><span id="settings-backup-status" aria-live="polite">正在读取…</span><span class="settings-chevron" aria-hidden="true"></span>
+        </button>
+      </div>
+    </section>
     <section class="grp" data-grp="folders">
-  <div class="hint" style="margin:0 2px 10px">这里管「哪些文件夹入库、怎么扫、归哪个类」，和服务器、模型那些设置并列。</div>
-  <!-- 文件夹页（2026-10-22 项目主定的主标签：聊天 / 搜索 / 知识库 / 文件夹 / 设置）。
-       人物已经挪到「设置 → 人物命名」；这里只管建库、索引与统计。 -->
-  <!-- 文件夹 -->
+  <div data-folder-panel="list">
+  <h2 class="settings-title" tabindex="-1">文件夹</h2>
+  <p class="settings-intro">选哪些资料可以搜索，查看每个文件夹的更新进度。</p>
   <div class="card">
-    <h2>已索引的文件夹（每个文件夹可以有自己的模式）</h2>
-    <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-      <button id="add-folder" title="建库前建议先确认「上传到服务器」卡片里的服务器维度——两边维度一致，上传后才能合并搜索和问答 ✓">＋ 添加文件夹（可多选）</button>
-      <button class="ghost" id="reindex">增量更新全部</button>
-      <button class="ghost" id="rebuild">全部重建索引</button>
-      <!-- ★ 2026-10-27 项目主："NAS 重启滞后 → 显示目录不存在"：
-           立刻重查（不用等 30 秒轮询）；服务器上管理员还能直接重启服务 -->
+    <div class="toolbar">
+      <button id="add-folder">添加文件夹</button>
+      <button class="ghost" id="reindex" data-view="personal admin" title="检查所有文件夹里新增或改过的文件">更新全部</button>
       <button class="ghost" id="folders-recheck"
-              title="立刻重新检查每个文件夹在不在、网络盘挂载还在不在（不用等 30 秒轮询）">🔄 重新检查目录</button>
-      <button class="ghost" id="svc-restart" data-view="admin"
-              title="重启灵犀服务（约 25~40 秒）。网络盘（NAS）重启后句柄失效时，用这个最干脆">♻ 重启服务</button>
+              title="重新确认灵犀能否访问这些文件夹">重新检查目录</button>
       <span id="recheck-note" class="hint"></span>
       <span style="flex:1"></span>
-      <label class="hint">分组</label>
-      <select id="group-by" title="按路径分组（原来的样子）或按用途归类分组">
-        <option value="path">按路径（文件夹位置）</option>
-        <option value="category">按归类（用途类别）</option>
+      <label class="hint" for="group-by">分组</label>
+      <select id="group-by">
+        <option value="path">按位置</option>
+        <option value="category">按用途</option>
       </select>
-      <button class="ghost tiny" id="cat-settings" title="改这 5 个用途的默认扫描口径，或者自己加类别">⚙ 类别设置</button>
-      <a href="/static/kb.html" id="kb-admin-link"
-         title="4.0 分类知识库：每个库一个独立文件，按类别分工、按需开放"
-         style="display:inline-flex;align-items:center;gap:4px;text-decoration:none;border:1px solid #3d4a66;border-radius:6px;padding:3px 9px;color:#dfe6f5;font-size:12px">🗂 分类知识库</a>
-    </div>
-    <div class="toolbar" id="night-toolbar" style="margin-bottom:8px">
-      <button class="ghost tiny" id="btn-plan"
-              title="📋 只算不做：列出「接下来要干什么」——哪些文件夹、多少张插图待打标、OCR 当前设置。
-不会扫描目录、不调模型、不占显存，秒回 ✓
-白天放完文件点一下，心里有数；夜里再点「全力执行」让它按计划跑。">📋 计划增量更新</button>
-      <button class="ghost tiny" id="btn-night"
-              title="🚀 按计划全力跑（适合关屏幕离开前点）：
-① 腾显存：把嵌入模型挪到 CPU
-② 按顺序索引（受时限约束）
-③ 插图打标（本地模型会排队，调 API 的并行）
-④ 收尾：停 MinerU 回收显存 → 把嵌入模型挪回显卡
-可以设时限（到点**优雅暂停**，进度保留，下次接着跑）✓">🚀 全力执行</button>
-      <button class="ghost tiny" id="btn-ocr-cfg"
-              title="OCR 引擎、页数上限、插图打标上限 —— 都在这里改，不用动 config.ini ✓
-改完立刻生效（不用重启）">⚙ OCR 设置</button>
-      <span id="night-note" class="hint"></span>
-      <span style="flex:1"></span>
-      <span id="gpu-note-folder" class="hint" title="显卡现在被谁占着、有几个在排队（本地 OCR 与本地打标会排队，避免撞显存）"></span>
     </div>
     <div class="toolbar" id="bulk-toolbar" style="display:none">
       <span id="bulk-count" class="hint"></span>
       <span style="flex:1"></span>
-      <button class="ghost tiny" data-bulk="scan"
-              title="按顺序把这几个文件夹**依次扫完**（一个接一个自动跑，不用守着点下一个）✓
-已经建好的部分会跳过，不会重做">▶ 顺序扫描（选中的全部）</button>
+      <button class="ghost tiny" data-bulk="scan" title="依次扫描选中的文件夹，跳过没有变化的内容">依次扫描</button>
       <button class="ghost tiny" data-bulk="rebuild"
               title="把这几个文件夹的索引清掉重做（会重新读所有文件，慢；已打标的图片描述会保留）">重建</button>
-      <button class="ghost tiny" data-bulk="category">批量设归类</button>
-      <button class="ghost tiny" data-bulk="config">批量设模式</button>
-      <button class="ghost tiny danger" data-bulk="remove">批量移除</button>
+      <button class="ghost tiny" data-bulk="config">批量设置</button>
+      <button class="ghost tiny danger" data-bulk="remove">移出搜索</button>
       <button class="ghost tiny" data-bulk="clear">取消选择</button>
     </div>
     <div class="folders" id="folders"></div>
-    <div class="hint" style="margin-top:9px">
-      添加后会自动扫描并在本机保存索引，以后重新打开程序直接搜索即可。
-      多个文件夹会<strong>逐个</strong>扫描；搜索时<strong>一起</strong>出结果，不同模式、不同向量维度都能混着搜。
+  </div>
+  <div class="card">
+    <h2>索引统计</h2>
+    <div class="grid" id="stats"></div>
+  </div>
+  </div>
+
+  <div id="folder-settings-editor" data-folder-panel="editor" hidden>
+    <button class="settings-back" id="cfg-close" type="button">返回文件夹列表</button>
+    <h2 class="settings-title" id="cfg-title" tabindex="-1">文件夹设置</h2>
+    <div id="cfg-context"></div>
+    <div id="cfg-body"></div>
+    <div class="settings-footer">
+      <span id="cfg-msg" class="hint" role="status"></span>
+      <button class="ghost" id="cfg-rebuild" type="button" hidden>重建索引</button>
+      <button class="ghost" id="cfg-cancel" type="button">取消</button>
+      <button id="cfg-save" type="button">保存设置</button>
     </div>
   </div>
 
-  <!-- 默认排除目录（项目主 2026-10-18 要能自己改；2026-10-22 从「检索与索引」组挪到这里，
-       因为它改的就是这一页在扫什么，跟文件夹挨着才看得懂）-->
-  <div class="card" data-view="personal admin">
+  <div data-folder-panel="tasks" data-view="personal admin" hidden>
+    <h2 class="settings-title" tabindex="-1">扫描任务</h2>
+    <p class="settings-intro">查看接下来要做什么，也可以集中更新文件和处理插图。</p>
+    <div class="card settings-options">
+      <div class="setting-row"><div><h3>查看扫描计划</h3><p>先看要更新哪些文件夹、还有多少张插图待处理。</p></div><div class="setting-control"><button class="ghost" id="btn-plan">查看计划</button></div></div>
+      <div class="setting-row"><div><h3>按计划执行</h3><p>先更新文件，再处理待办插图。设了时限，到点会暂停并保留进度。</p></div><div class="setting-control"><button id="btn-night">开始执行</button></div></div>
+      <div class="setting-row"><div><h3>重建全部索引</h3><p>重新读取所有已添加文件夹里的文件，文件多时会花一些时间。</p></div><div class="setting-control"><button class="ghost" id="rebuild">重建全部</button></div></div>
+      <div class="toolbar" id="night-toolbar"><span id="night-note" class="hint"></span><span id="gpu-note-folder" class="hint"></span></div>
+    </div>
+  </div>
+
+  <div data-folder-panel="defaults" data-view="personal admin" hidden>
+    <h2 class="settings-title" tabindex="-1">扫描默认值</h2>
+    <p class="settings-intro">给新添加的文件夹准备一套规则。也可以到某个文件夹里单独修改。</p>
+    <div class="card settings-options">
+      <div class="setting-row"><div><h3>按用途设置默认规则</h3><p>决定新增的知识库、照片库等文件夹通常扫描哪些内容。</p></div><div class="setting-control"><button class="ghost" id="cat-settings">编辑用途</button></div></div>
+    </div>
+    <div class="card">
+      <h2>读取内容与扫描限制</h2>
+      <p class="hint">这些值用于沿用默认规则的文件夹。启动相关选项在下次启动时生效。</p>
+      <div id="settings-scan-defaults"></div>
+    </div>
+  <div class="card" id="ignore-folders-card" data-view="personal admin">
     <h2>默认排除目录
       <span class="hint" id="ig-count"></span>
     </h2>
     <div class="hint" style="margin-bottom:8px">
-      这里列出的目录**不参与索引**，也不会出现在「子目录归类」列表里。<br>
-      一行一个（<b>只需写目录名</b>，比如 <code>@Recycle</code> 就能挡住任意层级里的同名目录）。
-      改完点保存，<b>立刻生效</b>，不用重启服务。
+      扫描时跳过这些目录。一行填一个名称，例如填 <code>@Recycle</code> 就会跳过各层里的同名目录。
     </div>
     <textarea id="ig-list" spellcheck="false" rows="8"
               style="width:100%;background:var(--panel2);border:1px solid var(--line);
@@ -371,29 +367,104 @@ html[data-theme="light"] header{background:#fff}
     </div>
     <div class="hint" id="ig-where" style="margin-top:6px"></div>
   </div>
-
-  <div class="card">
-    <h2>索引统计</h2>
-    <div class="grid" id="stats"></div>
+  </div>
+  <div data-folder-panel="ocr" data-view="personal admin" hidden>
+    <h2 class="settings-title" tabindex="-1">扫描件文字识别</h2>
+    <p class="settings-intro">让扫描版文件里的字也能搜到。在这里管理识别引擎和页数范围。</p>
+    <div id="settings-ocr-fields"></div>
+  </div>
+  <div data-folder-panel="captions" data-view="personal admin" hidden>
+    <h2 class="settings-title" tabindex="-1">图片描述</h2>
+    <p class="settings-intro">给照片、截图或插图写一段描述，以后可以用一句话找到它们。</p>
+    <div id="settings-file-advanced"></div>
+    <div id="settings-caption-limit"></div>
   </div>
   </section>
-    <section class="grp" data-grp="server"></section>
-    <section class="grp" data-grp="model"></section>
-    <section class="grp" data-grp="people"></section>
-    <section class="grp" data-grp="backup"></section>
+    <section class="grp" data-grp="server">
+      <h2 class="settings-title" tabindex="-1">连接与共享</h2>
+      <p class="settings-intro">连接服务器、上传资料，查看共享给你的文件夹。</p>
+      <div id="settings-server-cards"></div>
+      <div id="settings-server-upload"></div>
+      <div id="settings-server-sharing"></div>
+      <div class="card" data-view="personal">
+        <h2>这台电脑上的账号可见范围</h2>
+        <p class="hint">多人共用这台电脑时，可以按账号和共享范围显示资料。</p>
+        <div id="settings-local-privacy"></div>
+      </div>
+    </section>
+    <section class="grp" data-grp="model">
+      <h2 class="settings-title" tabindex="-1">聊天与知识库</h2>
+      <p class="settings-intro">选择回答问题的模型，以及问答时可以查哪些资料。</p>
+      <div id="settings-model-cards"></div>
+      <div class="card settings-options"><div class="setting-row"><div><h3>分类知识库</h3><p>查看每个知识库包含哪些文件夹，以及哪些资料可用于问答。</p></div><div class="setting-control"><a href="/static/kb.html" class="settings-link" id="kb-admin-link">打开知识库</a></div></div></div>
+    </section>
+    <section class="grp" data-grp="people">
+      <h2 class="settings-title" tabindex="-1">人物与照片</h2>
+      <p class="settings-intro">给人物命名，用照片找到同一个人。</p>
+      <div id="settings-people-cards"></div>
+    </section>
+    <section class="grp" data-grp="backup" data-view="personal admin">
+      <h2 class="settings-title" tabindex="-1">备份与维护</h2>
+      <p class="settings-intro">查看或创建索引库备份，按需恢复和维护服务。</p>
+      <div id="settings-backup-cards"></div>
+      <details class="settings-advanced">
+        <summary>项目快照 <span>保存代码和索引库的还原点，也可复制到另一块盘</span></summary>
+        <div id="settings-backup-snapshots"></div>
+      </details>
+      <details class="settings-advanced">
+        <summary>服务与性能 <span>搜索模型、显存与启动行为</span></summary>
+        <div class="card" data-view="admin">
+          <div class="setting-row"><div><h3>重启灵犀服务</h3><p>搜索和问答会短暂中断，服务恢复后页面会重新连接。</p></div><div class="setting-control"><button class="ghost" id="svc-restart">重启服务</button></div></div>
+        </div>
+        <div id="settings-backup-advanced"></div>
+      </details>
+    </section>
     <section class="grp" data-grp="theme">
-      <div class="card" id="theme-card">
-        <h2>外观</h2>
+      <h2 class="settings-title" tabindex="-1">外观</h2>
+      <div class="card settings-theme-card" id="theme-card">
+        <h2>颜色主题</h2>
         <div class="hint" style="margin-bottom:12px">
-          挑一个顺眼的。选「跟随系统」就跟 Windows 的深浅色走，系统一切换这里立刻跟着变 ✓</div>
+          选择后立即预览。「跟随系统」会随电脑的深浅色设置切换。</div>
         <div class="theme-grid">
-          <button class="theme-op" data-theme="light" type="button"><span class="tico">☀</span><span>浅色</span></button>
-          <button class="theme-op" data-theme="dark" type="button"><span class="tico">☾</span><span>深色</span></button>
-          <button class="theme-op" data-theme="auto" type="button"><span class="tico">▣</span><span>跟随系统</span></button>
+          <button class="theme-op" data-theme="light" type="button"><span class="theme-sample theme-sample-light" aria-hidden="true"></span><span>浅色</span></button>
+          <button class="theme-op" data-theme="dark" type="button"><span class="theme-sample theme-sample-dark" aria-hidden="true"></span><span>深色</span></button>
+          <button class="theme-op" data-theme="auto" type="button"><span class="theme-sample theme-sample-auto" aria-hidden="true"></span><span>跟随系统</span></button>
         </div>
         <div class="hint" id="theme-msg" style="margin-top:10px"></div>
       </div>
     </section>
+    <section class="grp" data-grp="about" aria-labelledby="about-title">
+      <h2 class="settings-title" id="about-title" tabindex="-1">关于软件</h2>
+      <div class="card">
+        <div class="setting-row">
+          <div class="about-brand"><img src="/static/logo-128.png" width="56" height="56" alt="">
+            <div><h3>宇之语 · 灵犀</h3><p id="about-version"></p></div>
+          </div>
+          <div class="setting-control"><button class="ghost" id="about-copy">复制版本信息</button></div>
+        </div>
+      </div>
+      <h3 class="about-heading">软件更新</h3>
+      <div class="card">
+        <div class="setting-row">
+          <div role="status"><h3 id="update-title">检查正式版</h3><p id="update-info">只检查 GitHub 原仓库发布的正式版。</p></div>
+          <div class="setting-control"><button id="update-check">检查更新</button></div>
+        </div>
+        <div class="setting-row" id="update-action" hidden>
+          <div><h3>安装新版</h3><p id="update-note"></p></div>
+          <div class="setting-control"><button id="update-install">一键更新</button></div>
+        </div>
+        <div class="setting-row">
+          <div><label for="update-auto">自动检查更新</label><p>打开灵犀时检查，之后每 6 小时检查一次。发现新版会在标题栏提醒你，安装前会征得你的同意。</p></div>
+          <div class="setting-control"><div class="settings-toggle"><input type="checkbox" id="update-auto" role="switch" checked><span aria-hidden="true"></span></div></div>
+        </div>
+      </div>
+      <h3 class="about-heading">此版本的变化</h3>
+      <div class="card about-notes">
+        <ul><li>设置按用途重新分组，文件夹、扫描规则和模型连接各有单独的入口。</li><li>支持在本机加载 Qwen3.5-2B 的 UD-Q4_K_XL 量化模型，模型文件和推理组件需另备。</li><li>修复通过 OpenCode Go 发送请求时缺少会话标识的问题。</li><li>点击标题栏版本号，就能查看版本和检查更新。Windows 安装版可由本机管理员一键更新。</li></ul>
+        <a target="_blank" rel="noopener noreferrer" href="https://github.com/yqdnsjs-qq/lingxi/releases">查看 GitHub 发布记录 ↗</a>
+      </div>
+    </section>
+  </div>
   </div>
 
   <!-- 👤 人物命名（2026-10-22 项目主：人物从主标签挪进设置，和备份那些同级） -->
@@ -407,12 +478,6 @@ html[data-theme="light"] header{background:#fff}
         <option value="filter">只搜这个人（筛选）</option>
         <option value="boost">优先这个人（不排除别人）</option>
       </select>
-      <label class="hint" style="display:flex;align-items:center;gap:5px;margin:0">阈值
-        <input type="number" id="cluster-thr" min="0.50" max="0.95" step="0.01" value="0.75"
-               style="width:68px;padding:3px 6px;border-radius:6px;border:1px solid var(--line);
-                      background:var(--panel2);color:var(--fg)"
-               title="越高越严：组更纯但同一个人可能被拆成几组；越低越松：组更大但容易混人">
-      </label>
       <!-- 服务器上的普通用户：这个才是真·筛选器（选文件夹只看那里出现过的人物）✓ -->
       <span class="hint" id="pff-label" style="display:none">筛选文件夹</span>
       <select id="people-folder-filter" style="display:none"
@@ -430,42 +495,28 @@ html[data-theme="light"] header{background:#fff}
       <span class="hint" id="face-info"></span>
     </div>
     <!-- 维护类动作按"归类、别分散"的要求收进一处，不再和日常筛选挤在一行 -->
-    <details class="more" id="people-more">
-      <summary>维护与补提（重新聚类 / 归类补全 / 同名去重 / 合并相似组 / 补提人脸）</summary>
-      <div class="toolrow">
-        <button class="ghost" id="people-rebuild" title="按上面的阈值把未命名的脸重新聚类（已命名的脸会强制保留）">重新聚类</button>
-        <button class="ghost" id="people-assign" title="按已命名的人脸中心，把没归类的脸逐张归过去">归类补全</button>
-        <button class="ghost" id="people-dedup" title="把所有同名的人物组合并成一组（保留脸最多的）。同名多组会让按人物筛选莫名漏掉一半照片">同名去重</button>
-        <button class="ghost" id="people-merge-similar" title="把「未命名的整组」并进最像的已命名人物。聚类门槛调严后同一个人会被拆成几组，用这个整组并回去，比逐张归类快得多">合并相似组</button>
-        <span class="hint" id="bf-label">补提范围</span>
-        <select id="backfill-folder" title="只补提人脸时，这个操作作用于哪些文件夹">
-          <option value="">全部文件夹</option>
-        </select>
-        <button class="ghost" id="face-backfill" title="给「已索引但没有人脸数据」的图片补提人脸。不重新编码，比全部重建索引快得多">只补提人脸</button>
-        <span class="hint" id="backfill-progress"></span>
-      </div>
+    <details class="settings-advanced" id="people-more" data-view="personal admin">
+      <summary>整理人物 <span>分组、合并和补识别</span></summary>
+      <div class="setting-row"><div><label for="cluster-thr">分组严格程度</label><p>调高后更难把不同的人放到一起。同一个人也更容易被分成几组。</p></div><div class="setting-control"><input type="number" id="cluster-thr" min="0.50" max="0.95" step="0.01" value="0.75"></div></div>
+      <div class="setting-row"><div><h3>重新整理未命名人脸</h3><p>按上面的严格程度重新分组。已有名字的分组会保留。</p></div><div class="setting-control"><button class="ghost" id="people-rebuild">重新分组</button></div></div>
+      <div class="setting-row"><div><h3>把零散照片放回人物分组</h3><p>尝试把没归类的照片分给已有名字的人物。</p></div><div class="setting-control"><button class="ghost" id="people-assign">补归类</button></div></div>
+      <div class="setting-row"><div><h3>合并同名人物</h3><p>把多个同名人物的照片合在一组。</p></div><div class="setting-control"><button class="ghost" id="people-dedup">合并同名</button></div></div>
+      <div class="setting-row"><div><h3>合并相似的人脸分组</h3><p>把没有命名的一整组照片并到最相似的已命名人物。</p></div><div class="setting-control"><button class="ghost" id="people-merge-similar">合并相似组</button></div></div>
+      <div class="setting-row"><div><label for="backfill-folder" id="bf-label">补识别范围</label><h3>补识别已有照片</h3><p>处理已经入库但还没有人脸数据的照片。</p></div><div class="setting-control"><select id="backfill-folder"><option value="">全部文件夹</option></select><button class="ghost" id="face-backfill">开始识别</button></div></div>
+      <span class="hint" id="backfill-progress" role="status"></span>
     </details>
     <div id="face-guess"></div>
     <div id="people-grid" class="people-grid"></div>
   </div>
 
-  <!-- ☁ Dify 知识库（每个用户自己的，可多个；和本项目知识库合并检索）-->
+  <!-- Dify 知识库（每个用户自己的，可多个；和本项目知识库合并检索）-->
   <div class="card" id="dify-card">
-    <h2>☁ Dify 知识库
-      <span class="hint">接你自己的 Dify 库，聊天时和本项目知识库一起用</span>
-    </h2>
-    <div class="hint" style="margin-bottom:10px">
-      在 Dify 里打开知识库 → 左侧「<b>API</b>」→ 创建或复制 API Key（<code>dataset-</code> 开头）。<br>
-      <b>每个账号各自一份</b>：你填的库<b>默认只有你自己能用</b>，管理员看不到你的，
-      别人的你也不会看到（2026-10-22 项目主："个人连接个人的"）✓
-      <b>要共用</b>：在每个库下面选「所有登录用户」或「指定的人」（填对方登录用户名）✓<br>
-      可以接多个库；聊天页和知识库问答页勾上「☁ Dify」时，会把它们和我的知识库<b>合并检索</b> ✓<br>
-      <b style="color:var(--warn)">填的时候注意两件事</b>：
-      ① 地址<b>只填到端口</b>，比如 <code>http://192.168.1.30:8080</code>，
-      不要带 <code>/v1</code>（带了也能用，会自动去掉）；<br>
-      ② 知识库 ID 是 <b>36 位 UUID</b>（<code>8-4-4-4-12</code> 那种），
-      只复制到一半会一直报 404。
-    </div>
+    <h2>Dify 知识库</h2>
+    <p class="hint">聊天或问答时勾选 Dify，灵犀就会一起查这里已启用的知识库。</p>
+    <details class="more">
+      <summary>从哪里找到连接信息</summary>
+      <p class="hint">在 Dify 里打开要连接的知识库，从它的接口页面复制知识库编号和访问密钥。服务地址填到端口即可。</p>
+    </details>
     <div id="dify-list" style="display:flex;flex-direction:column;gap:8px"></div>
     <!-- 别人共享给我的库（只列名字和来自谁，永远不含密钥） -->
     <div id="dify-shared"></div>
@@ -476,136 +527,89 @@ html[data-theme="light"] header{background:#fff}
   </div>
 
   <!-- 运行模式 / 设置 -->
-  <div class="card" data-view="personal admin"><!-- 运行模式与设置：服务器上的普通用户看不到 -->
-    <h2>运行模式与设置（全局）</h2>
+  <div class="card" id="search-model-card" data-view="personal admin">
+    <h2>搜索与索引运行方式</h2>
+    <div class="hint">影响当前灵犀服务。可调整搜索模型、索引默认值和启动行为。</div>
     <div id="settings"></div>
   </div>
 
   <!-- 服务器连接（只在本机显示：告诉本机往哪台服务器同步）-->
-  <div class="card" data-view="personal admin">
-    <h2>服务器连接
-      <span class="hint">本机往哪台服务器同步 / 上传，以及你在这套系统里的身份</span>
-    </h2>
-    <div class="hint" style="margin-bottom:10px">
-      <b>可以填多个地址（逗号分隔）</b>，按顺序探测，第一个通的就用 ✓<br>
-      典型写法：内网优先、外网兜底 —— 在家用内网（快），出门自动走域名：<br>
-      <code style="font-size:12px">http://192.168.1.10:8199, https://lingxi.example.com</code><br>
-      <b style="color:var(--warn)">账号和密码必须填</b>（2026-10-22 项目主要求）：
-      点「保存并验证」时会<b>真的登录一次服务器</b>，登录成功才算连上；
-      密码留空 = 不改已保存的那个。改完立即生效，不用重启。
-    </div>
-    <div class="toolrow">
-      <input id="sync-server" placeholder="http://192.168.1.10:8199, https://你的域名"
-             style="width:420px;padding:6px 9px;border-radius:8px;
-                    border:1px solid var(--line);background:var(--panel);
-                    color:var(--fg);font:13px Consolas,monospace">
-    </div>
-    <div class="toolrow">
-      <input id="sync-user" placeholder="服务器账号（必填，例如 yqdnsjs）"
-             style="width:200px;padding:6px 9px;border-radius:8px;
-                    border:1px solid var(--line);background:var(--panel);color:var(--fg)">
-      <input id="sync-pass" type="password" autocomplete="new-password"
-             placeholder="服务器密码（必填；已存过可留空=不改）"
-             style="width:250px;padding:6px 9px;border-radius:8px;
-                    border:1px solid var(--line);background:var(--panel);color:var(--fg)">
-      <button id="sync-save" class="primary">保存并验证</button>
-      <span class="hint" id="sync-msg"></span>
-    </div>
+  <div class="card" id="sync-server-card" data-view="personal admin">
+    <h2>服务器连接</h2>
+    <p class="hint">设置上传资料时使用的服务器和账号。保存前会实际登录一次。</p>
+    <div class="setting-row"><div><label for="sync-server">服务器地址</label><p>可以用逗号分隔填写主地址和备用地址。灵犀会按顺序试。</p></div><div class="setting-control"><input type="text" id="sync-server" placeholder="http://服务器地址:端口"></div></div>
+    <div class="setting-row"><div><label for="sync-user">服务器账号</label><p>以后上传的资料会记到这个账号名下。</p></div><div class="setting-control"><input type="text" id="sync-user" autocomplete="username"></div></div>
+    <div class="setting-row"><div><label for="sync-pass">服务器密码</label><p>已经保存过密码时，留空会沿用原来的密码。</p></div><div class="setting-control"><input id="sync-pass" type="password" autocomplete="new-password"></div></div>
+    <div class="settings-footer"><span id="sync-msg" class="hint" role="status"></span><button id="sync-save">验证并保存</button></div>
     <div class="hint" id="sync-current" style="margin-top:8px"></div>
     <!-- 两端身份：本机是什么档、服务器上是谁（项目主 2026-10-22 要求能确认） -->
     <div class="hint" id="sync-ident" style="margin-top:6px;line-height:1.9"></div>
   </div>
 
   <!-- 显存控制 -->
-  <div class="card" data-view="personal admin"><!-- 显存控制：服务器上的普通用户看不到 -->
+  <div class="card" id="gpu-card" data-view="personal admin">
     <h2>显存控制
       <span id="gpu-state" class="badge" style="float:right">读取中…</span>
     </h2>
     <div class="hint" style="margin-bottom:10px">
-      要用满显卡跑别的程序（llama.cpp / 27B 模型等）时，
-      把嵌入模型挪到 CPU 腾出约 2.3 GB。搜索仍然可用，只是编码查询慢 1-2 秒。
+      要把搜索模型暂时移到处理器，可以给其他程序空出显存。搜索仍可使用，速度可能会慢一些。
     </div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
-      <button class="ghost" id="emb-cpu">嵌入模型 → CPU（腾显存）</button>
-      <button class="ghost" id="emb-cuda">嵌入模型 → 显卡（恢复速度）</button>
+      <button class="ghost" id="emb-cpu">移到处理器</button>
+      <button class="ghost" id="emb-cuda">移回显卡</button>
       <span class="hint" id="gpu-note"></span>
     </div>
   </div>
 
   <!-- 外部模型 -->
-  <div class="card">
-    <h2>外部模型（Ollama / OpenAI 兼容）</h2>
-    <div class="hint" style="margin-bottom:10px">
-      把打标或问答交给别的机器 / 云端。
-      <b>打标必须是视觉模型</b>（纯文本模型看不到图，会对每张图编同一句话）。
+  <div class="card" id="chat-model-card">
+    <h2>聊天模型</h2>
+    <div class="settings-model-section">
+      <h3>本机对话模型</h3>
+      <div id="settings-local-chat-status" class="hint" aria-live="polite">正在读取…</div>
+      <div id="settings-local-chat-controls" data-view="personal admin" hidden>
+        <div class="settings-model-controls">
+          <label for="settings-local-chat-select">更换本机默认模型</label>
+          <select id="settings-local-chat-select"></select>
+          <button type="button" class="ghost" id="settings-local-chat-save" disabled>切换</button>
+        </div>
+        <div class="hint">影响当前灵犀服务。新模型会在下一次问答时加载。</div>
+      </div>
+      <div id="settings-local-chat-result" class="hint" role="status"></div>
+    </div>
+    <div class="settings-model-section">
+      <h3>外部与共享模型</h3>
+      <div id="rm-srvlist" class="hint" aria-live="polite">正在读取…</div>
+    </div>
+    <div class="settings-model-section">
+      <h3>我的外部连接</h3>
       <div id="rm-mine-hint" style="display:none;margin-top:6px;padding:7px 10px;
            border-radius:8px;background:rgba(91,157,255,.10);color:var(--accent)">
-        👤 <b>这是你自己的配置，需要自己填</b>：填好地址和 Key 点保存，只对你自己生效 ✓
+        添加的连接属于你的账号。你可以为每条连接单独设置共享范围。
       </div>
     </div>
-    <!-- 服务端算出来的"你能用的模型"（自己的 + 服务器公用/别人共享的），只读 -->
-    <div id="rm-srvlist"></div>
     <div id="rm-slotbar" style="margin-bottom:10px"></div>
-    <!-- ★ 2026-11-20 项目主："这些也做成可折叠方式吧" —— 编辑表单默认收起，
-         点「编辑这套」/「新增一套」才展开，卡片不再一屏塞满 ✓ -->
-    <details class="more" id="rm-form" style="margin-bottom:10px">
-      <summary><b>✎ 编辑这一套</b>：地址 / 密钥 / 请求头 / 模型 / 试一张</summary>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0 10px">
-      <input type="text" id="rm-url" placeholder="http://192.168.1.50:11434 或 http://IP:8080/v1"
-             style="flex:1;min-width:260px;padding:6px 10px;border-radius:8px;
-                    border:1px solid var(--line);background:var(--panel2);color:var(--fg)">
-      <button class="ghost" id="rm-probe">探测模型</button>
-    </div>
-
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
-      <input type="password" id="rm-key" placeholder="API Key（本地 Ollama/llama.cpp 留空）"
-             style="flex:1;min-width:260px;padding:6px 10px;border-radius:8px;
-                    border:1px solid var(--line);background:var(--panel2);color:var(--fg)">
-      <label class="hint" style="display:flex;align-items:center;gap:5px">
-        <input type="checkbox" id="rm-remember"> 记住密钥
-      </label>
-    </div>
-    <div style="margin-bottom:10px">
-      <div class="hint" style="margin-bottom:4px">
-        自定义请求头（JSON，可留空）。有些网关除了密钥还要额外的头，
-        比如 OpenCode 需要 <code>{"x-opencode-session":"..."}</code>
-      </div>
-      <div style="margin-bottom:4px">
-        <button class="ghost tiny" id="rm-gen-session">生成随机 session 头</button>
-        <span class="hint">OpenCode 要求 <code>x-opencode-session</code>，
-          值随便一个唯一字符串就行（别用示例里的 session_12345）</span>
-      </div>
-      <textarea id="rm-headers" rows="3" placeholder='{"x-opencode-session": "8f3a1c2e-..."}'
-        style="width:100%;padding:8px 10px;border-radius:8px;
-               border:1px solid var(--line);background:var(--panel2);color:var(--fg);
-               font-family:Consolas,monospace;font-size:12.5px"></textarea>
-    </div>
-    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
-      <select id="rm-model" style="flex:1;min-width:220px;padding:6px 10px;border-radius:8px;
-              border:1px solid var(--line);background:var(--panel2);color:var(--fg)">
-        <option value="">（先点「探测模型」）</option>
-      </select>
-      <label class="hint" style="display:flex;align-items:center;gap:5px">
-        图片边长
-        <input type="number" id="rm-side" min="224" max="1600" step="64" value="448"
-               style="width:70px;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--panel2);color:var(--fg)">
-        <span style="opacity:.7">像素（越小越快）</span>
-      </label>
-      <label class="hint" style="display:flex;align-items:center;gap:5px">
-        最多
-        <input type="number" id="rm-tok" min="64" max="2048" step="64" value="800"
-               style="width:64px;padding:3px 6px;border-radius:6px;border:1px solid var(--line);background:var(--panel2);color:var(--fg)">
-        <span style="opacity:.7">tokens</span>
-      </label>
-      <button class="ghost" id="rm-test">拿真图试一张</button>
-    </div>
+    <details class="more" id="rm-form">
+      <summary>编辑连接</summary>
+      <div class="setting-row"><div><label for="rm-name">连接名称</label><p>起一个在聊天模型列表里容易认出来的名字。</p></div><div class="setting-control"><input type="text" id="rm-name"></div></div>
+      <div class="setting-row"><div><label for="rm-url">服务地址</label><p>灵犀会向这个地址查询和调用模型。</p></div><div class="setting-control"><input type="text" id="rm-url" placeholder="模型服务地址"></div></div>
+      <div class="setting-row"><div><label for="rm-key">访问密钥</label><p>如果服务要求密钥，在这里填写。密钥会随这条连接保存。</p></div><div class="setting-control"><input type="password" id="rm-key" autocomplete="new-password"></div></div>
+      <div class="setting-row"><div><label for="rm-model">使用哪个模型</label><p>从服务给出的清单里选一个。列表空时也可以填模型全名。</p></div>
+        <div class="setting-control settings-control-wide"><select id="rm-model"><option value="">先获取模型列表</option></select><button class="ghost" id="rm-probe">获取模型列表</button><input id="rm-manual" type="text" aria-label="手动填写模型名" placeholder="手动填写模型名"></div></div>
+      <details class="more"><summary>服务兼容参数</summary>
+        <div class="setting-row"><div><label for="rm-headers">额外请求头</label><p>服务商有要求时再填写。OpenCode Go 的会话标识由灵犀按对话管理。</p></div><div class="setting-control settings-control-wide"><textarea id="rm-headers" rows="3" placeholder='{"名称": "值"}'></textarea><button type="button" class="ghost tiny" id="rm-gen-session">生成自定义会话标识</button></div></div>
+        <div class="setting-row"><div><label for="rm-side">测试图片最长边</label><p>测试时图片会缩到这个尺寸，较小的图可能少一些细节。</p></div><div class="setting-control"><input type="number" id="rm-side" min="224" max="1600" step="64" value="448"></div></div>
+        <div class="setting-row"><div><label for="rm-tok">测试结果长度上限</label><p>把上限调得太低，测试得到的图片描述可能不完整。</p></div><div class="setting-control"><input type="number" id="rm-tok" min="64" max="2048" step="64" value="800"></div></div>
+      </details>
+      <div class="setting-row"><div><h3>测试图片</h3><p>把测试图片发给这个连接，看看模型能否读懂画面。</p></div><div class="setting-control"><button class="ghost" id="rm-test">测试图片</button></div></div>
+    </details>
     <div class="hint" id="rm-out"></div>
     </details>
   </div>
 
   <!-- 图片打标（VL） -->
-  <div class="card">
-    <h2>图片打标（让插图能被搜到）
+  <div class="card" id="image-description-card">
+    <h2>图片描述（让插图能被搜到）
       <span id="vl-state" class="badge" style="float:right">读取中…</span>
     </h2>
     <div class="hint" style="margin-bottom:10px">
@@ -651,21 +655,21 @@ html[data-theme="light"] header{background:#fff}
       </select>
       <!-- 探测状态/失败原因（常驻，不再一闪而过）✓ -->
       <span class="hint" id="vl-probe-msg" style="min-width:160px"></span>
-      <button id="vl-start">开始打标</button>
+      <button id="vl-start">生成图片描述</button>
       <button class="ghost" id="vl-stop">停止</button>
-      <button class="ghost" id="vl-skip">坏图名单</button>
+      <button class="ghost" id="vl-skip">查看处理失败的图片</button>
     </div>
     <!-- 当前会用哪个模型（项目主 2026-10-18 问"怎么确认"）：直接显示，不让人猜 ✓ -->
     <div class="hint" id="vl-who" style="margin-top:4px"></div>
     <div class="hint" id="vl-progress"></div>
   </div>
 
-  <!-- PDF 插图打标（队列）—— 2026-10-20 项目主要求：
+  <!-- 处理 PDF 插图—— 2026-10-20 项目主要求：
        "现在只有针对文件夹打标按钮，那就在旁边增加一个 PDF 插图的打标按钮吧，
         我手动也方便，也要可以随时暂停开始功能及并到计划中"
        + "界面也看不到进程啊，这个我怎么监控？" -->
   <div class="card" id="cpq-card" data-view="personal admin">
-    <h2>PDF 插图打标（队列）
+    <h2>处理 PDF 插图
       <span id="cpq-badge" class="badge" style="float:right">读取中…</span>
     </h2>
     <div class="hint" style="margin-bottom:10px">
@@ -675,12 +679,12 @@ html[data-theme="light"] header{background:#fff}
       也可以在这张卡里<b>随时手动开始 / 暂停 / 继续 / 停止</b>，进度实时显示 ✓
     </div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
-      <button id="cpq-start">▶ 开始打标</button>
+      <button id="cpq-start">▶ 生成图片描述</button>
       <button class="ghost" id="cpq-pause">⏸ 暂停</button>
       <button class="ghost" id="cpq-resume">▶ 继续</button>
       <button class="ghost" id="cpq-stop">⏹ 停止</button>
-      <button class="ghost" id="cpq-choose">📄 只打某几份…</button>
-      <span class="hint" id="cpq-scope-note">范围：全部待标</span>
+      <button class="ghost" id="cpq-choose">选择 PDF</button>
+      <span class="hint" id="cpq-scope-note">范围为全部待处理插图</span>
       <label class="hint" style="display:flex;align-items:center;gap:5px">
         本次最多
         <input type="number" id="cpq-limit" min="0" value="200"
@@ -697,21 +701,17 @@ html[data-theme="light"] header{background:#fff}
     <div class="hint" id="cpq-state" style="line-height:1.9"></div>
   </div>
 
-  <!-- 📦 快照与异地副本（2026-10-20 项目主要求：手动快照 + 同步进 NAS，路径可自定义） -->
+  <!-- 项目快照和副本（2026-10-20 项目主要求：手动快照 + 同步进 NAS，路径可自定义） -->
   <div class="card" id="snap-card" data-view="personal admin">
-    <h2>📦 快照与异地副本
+    <h2>项目快照和副本
       <span id="snap-badge" class="badge" style="float:right">读取中…</span>
     </h2>
-    <div class="hint" style="margin-bottom:10px">
-      一份快照 = <b>代码 + 配置 + 索引库 + 还原说明</b>（约 570 MB），拍完就知道"哪一刻能退回去"。<br>
-      再点「同步过去」把它和增量备份复制到 <b>NAS / 移动硬盘</b>——现在全在 C 盘，
-      盘坏了代码和备份会一起没。
-    </div>
+    <p class="hint">保存这一刻的项目代码、配置和索引库。也可以把快照复制到另一块盘。</p>
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
       <input type="text" id="snap-note" placeholder="这一刻在做什么（备注，可空）"
              style="flex:1;min-width:240px;padding:6px 10px;border-radius:8px;
                     border:1px solid var(--line);background:var(--panel2);color:var(--fg)">
-      <button id="snap-run">📸 立刻拍一份</button>
+      <button id="snap-run">创建项目快照</button>
       <span class="hint" id="snap-msg"></span>
     </div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px">
@@ -719,7 +719,7 @@ html[data-theme="light"] header{background:#fff}
              style="flex:1;min-width:280px;padding:6px 10px;border-radius:8px;
                     border:1px solid var(--line);background:var(--panel2);color:var(--fg)">
       <button class="ghost" id="snap-save">保存路径</button>
-      <button class="ghost" id="snap-sync">⬆ 同步过去</button>
+      <button class="ghost" id="snap-sync">复制到备份目录</button>
       <button class="ghost" id="snap-restore"
               title="把项目回到某一份快照的状态：代码 / 索引库可以分开选">↩ 还原…</button>
     </div>
@@ -757,9 +757,9 @@ html[data-theme="light"] header{background:#fff}
   </div>
 
 
-  <!-- 🤝 共享给我的（2026-10-21 项目主："共享服务做成共享特定用户功能"） -->
+  <!-- 共享给我的资料（2026-10-21 项目主："共享服务做成共享特定用户功能"） -->
   <div class="card" id="gift-card" data-view="member admin">
-    <h2>🤝 共享给我的
+    <h2>共享给我的资料
       <span id="gift-badge" class="badge" style="float:right">读取中…</span>
     </h2>
     <div class="hint" style="margin-bottom:10px">
@@ -769,9 +769,9 @@ html[data-theme="light"] header{background:#fff}
          border:1px solid var(--line);border-radius:8px;padding:4px 8px"></div>
   </div>
 
-  <!-- 📦 我的数据（2026-10-20 项目主："能撤下自己的，但不能删别人的"） -->
+  <!-- 我已上传的资料（2026-10-20 项目主："能撤下自己的，但不能删别人的"） -->
   <div class="card" id="mine-card">
-    <h2>📦 我的数据
+    <h2>我已上传的资料
       <span id="mine-badge" class="badge" style="float:right">读取中…</span>
     </h2>
     <div class="hint" style="margin-bottom:10px">
@@ -783,22 +783,12 @@ html[data-theme="light"] header{background:#fff}
     <div class="hint" id="mine-msg" style="margin-top:8px;line-height:1.8"></div>
   </div>
 
-  <!-- ⬆ 上传到服务器（2026-10-20 项目主："每人各自管理各自文件、上传同步进服务器"） -->
+  <!-- 上传到服务器（2026-10-20 项目主："每人各自管理各自文件、上传同步进服务器"） -->
   <div class="card" id="push-card" data-view="personal admin">
-    <h2>⬆ 上传到服务器
+    <h2>上传到服务器
       <span id="push-badge" class="badge" style="float:right">读取中…</span>
     </h2>
-    <div class="hint" style="margin-bottom:10px">
-      把你本机这几个文件夹的<b>文件 + 片段 + 向量</b>打包送到服务器。
-      服务器按路径<b>合并</b>（只增不删，不会盖掉别人的东西），归属记成你本人 ✓<br>
-      第一次建议先点「<b>预演</b>」：服务器只统计、不写库。<br>
-      <b style="color:var(--warn)">身份不由这张卡决定</b>（2026-10-22 项目主定）：
-      上传用哪台服务器、以谁的身份、数据归给谁，
-      一律由「<b>服务器连接</b>」卡里<b>验证通过</b>的那组账号密码决定 ——
-      这里只选文件夹，不再能临时改账号，免得传错人 ✓<br>
-      <span style="color:var(--warn)">💡 本机建库时<b>建议把向量维度和服务器统一</b>
-      （更省空间、检索更快）。不统一也<b>能用</b>——检索会按维度分组，混合维度一样能搜到 ✓</span>
-    </div>
+    <p class="hint">把选中的文件夹合并到服务器。先点「查看上传内容」，就能核对资料、目标地址和账号。</p>
     <!-- 只读：目标服务器 + 上传身份（来自「服务器连接」里验证过的那一组凭据） -->
     <div class="hint" id="push-ident"
          style="margin-bottom:8px;padding:8px 10px;border-radius:8px;line-height:1.9;
@@ -810,7 +800,7 @@ html[data-theme="light"] header{background:#fff}
       <button class="ghost" id="push-select-all">全选</button>
       <button class="ghost" id="push-select-none">清空</button>
       <span style="flex:1"></span>
-      <button class="ghost" id="push-dry">🔍 预演</button>
+      <button class="ghost" id="push-dry">查看上传内容</button>
       <button id="push-go">⬆ 上传</button>
     </div>
     <div id="push-bar-wrap" style="display:none;margin-top:8px">
@@ -821,18 +811,12 @@ html[data-theme="light"] header{background:#fff}
     <div class="hint" id="push-log" style="margin-top:6px;line-height:1.8"></div>
   </div>
 
-  <!-- 🔒 隐私文件夹（2026-10-20 项目主："我的隐私文件统统放在里面，这样设置更方便"） -->
+  <!-- 只在本机处理（2026-10-20 项目主："我的隐私文件统统放在里面，这样设置更方便"） -->
   <div class="card" id="priv-card" data-view="personal admin">
-    <h2>🔒 隐私文件夹
+    <h2>只在本机处理
       <span id="priv-badge" class="badge" style="float:right">读取中…</span>
     </h2>
-    <div class="hint" style="margin-bottom:10px">
-      勾上的文件夹，内容<b>永不出这台机器</b>：<br>
-      · 打标强制走<b>本地视觉模型</b>（图片不发给外部 API）<br>
-      · 问答时它的片段<b>一条都不会发给外部模型</b>（管理员自己也一样）<br>
-      · 本机搜索照常能搜到（不然这个文件夹就没法用了）<br>
-      ⚠ 和「可见性 = 私有」（普通用户看不到）不是一回事，两者可以叠加用。
-    </div>
+    <p class="hint">开启后，图片描述和问答引用会在本机处理。谁能看见这些资料由共享权限决定。</p>
     <div id="priv-list" class="hint">正在读取…</div>
   </div>
 
@@ -860,15 +844,11 @@ html[data-theme="light"] header{background:#fff}
   </div>
 
   <!-- 备份版本管理 -->
-  <div class="card">
-    <h2>数据库备份
+  <div class="card" id="database-backup-card" data-view="personal admin">
+    <h2>索引库备份
       <button class="ghost tiny" id="bak-now" style="float:right">立即备份</button>
     </h2>
-    <div class="hint" style="margin-bottom:10px">
-      <b>备份</b>随时可以做（不影响使用）；
-      <b>还原</b>需要先停服务 —— 点还原后会记下标记，
-      下次用 stop.bat 停、search.bat 启动时自动完成替换。
-    </div>
+    <p class="hint">备份保存的是现在的索引库。选中旧备份后，下次按提示重启服务时才会恢复。</p>
     <div id="bak-pending" class="hint" style="color:var(--warn);margin-bottom:8px" hidden></div>
     <div id="bak-list"><div class="empty">正在读取…</div></div>
     <div class="hint" id="bak-total" style="margin-top:10px"></div>
@@ -876,31 +856,16 @@ html[data-theme="light"] header{background:#fff}
 
   <!-- 定时增量备份（2026-10-20 项目主要求：增量省空间 + 份数轮换 + 固定份保护） -->
   <div class="card" id="bk-card" data-view="personal admin">
-    <h2>💾 定时增量备份
-      <span id="bk-badge" class="badge" style="float:right">读取中…</span>
-    </h2>
-    <div class="hint" style="margin-bottom:10px">
-      上面那套是<b>整库全量快照</b>（简单可靠，但每份都是几百 MB）；
-      这里是<b>增量</b>：只存"这一版变动过的页"，恢复时按链拼回完整库。<br>
-      库现在 442 MB，留 10 份全量要 4.4 GB，增量通常只要几百 MB ✓<br>
-      本机与服务器<b>各存一份</b>（双重保证）；标了 📌 固定的那几份，
-      <b>轮换时永不删除</b> ✓
-    </div>
-    <div style="display:flex;gap:14px;flex-wrap:wrap;align-items:center">
-      <label class="hint" style="display:flex;align-items:center;gap:6px">
-        <input type="checkbox" id="bk-enabled"> 启用定时备份
-      </label>
-      <label class="hint" style="display:flex;align-items:center;gap:6px">
-        保留份数 <input type="number" id="bk-keep" min="1" max="200" style="width:74px">
-      </label>
-      <label class="hint" style="display:flex;align-items:center;gap:6px">
-        间隔（小时） <input type="number" id="bk-interval" min="1" max="720" style="width:80px">
-      </label>
-      <button id="bk-save">保存设置</button>
-      <button class="ghost" id="bk-run">立刻备份</button>
-      <button class="ghost" id="bk-prune">按份数轮换</button>
-      <button class="ghost" id="bk-refresh">刷新</button>
-      <span class="hint" id="bk-msg"></span>
+    <h2>定时增量备份 <span id="bk-badge" class="badge" style="float:right">读取中…</span></h2>
+    <div class="setting-row"><div><label for="bk-enabled">自动备份</label><p>定时检查索引库。内容有变化时才生成一份备份。</p></div><div class="setting-control"><input type="checkbox" id="bk-enabled"></div></div>
+    <div class="setting-row"><div><label for="bk-interval">多久检查一次（小时）</label><p>填写两次检查之间的时间。</p></div><div class="setting-control"><input type="number" id="bk-interval" min="1" max="720"></div></div>
+    <div class="setting-row"><div><label for="bk-keep">保留多少份</label><p>超过这个数量时会清理较早的备份。固定的备份会保留。</p></div><div class="setting-control"><input type="number" id="bk-keep" min="1" max="200"></div></div>
+    <div class="toolbar">
+      <button id="bk-save">保存备份计划</button>
+      <button class="ghost" id="bk-run">立即做增量备份</button>
+      <button class="ghost" id="bk-prune">清理旧备份</button>
+      <button class="ghost" id="bk-refresh">刷新列表</button>
+      <span class="hint" id="bk-msg" role="status"></span>
     </div>
     <div class="hint" id="bk-state" style="margin-top:10px"></div>
     <div id="bk-list" style="margin-top:8px"></div>
@@ -912,22 +877,22 @@ html[data-theme="light"] header{background:#fff}
  </div><!-- /.layout -->
 
 <!-- 目录选择器（多选） -->
-<div class="modal" id="modal">
+<div class="modal" id="modal" aria-label="添加文件夹">
   <div class="box">
     <div class="head">
-      <button class="ghost tiny" id="up">↑ 上一级</button>
+      <strong>添加文件夹</strong><button class="ghost tiny" id="up">↑ 上一级</button>
       <span class="path" id="cur-path">此电脑</span>
       <button class="ghost tiny" id="here">选中当前目录</button>
     </div>
     <div class="modebar" id="catbar">
-      <label class="hint">用途（选一个，自动配好怎么扫）</label>
+      <label class="hint">文件夹用途</label>
       <div id="pick-cats" style="display:flex;gap:6px;flex-wrap:wrap;flex:1"></div>
     </div>
     <div class="hint" id="cat-tip" style="margin:-2px 0 8px 0"></div>
     <div class="modebar">
       <label class="hint">索引模式</label>
       <select id="pick-mode"></select>
-      <span class="hint" id="mode-tip">默认用该用途的推荐口径，想微调再动这里</span>
+      <span class="hint" id="mode-tip">灵犀会按文件夹用途推荐索引方式。</span>
     </div>
     <div class="list" id="dir-list"></div>
     <div class="foot">
@@ -935,24 +900,6 @@ html[data-theme="light"] header{background:#fff}
       <span style="flex:1"></span>
       <button class="ghost" id="cancel-pick">取消</button>
       <button id="confirm-pick" disabled>添加并建立索引</button>
-    </div>
-  </div>
-</div>
-
-<!-- 单个文件夹的配置 -->
-<div class="modal" id="cfg-modal">
-  <div class="box">
-    <div class="head">
-      <b id="cfg-title">文件夹配置</b>
-      <span style="flex:1"></span>
-      <button class="ghost tiny" id="cfg-close">关闭</button>
-    </div>
-    <div class="body" id="cfg-body"></div>
-    <div class="foot">
-      <span class="hint" id="cfg-msg"></span>
-      <span style="flex:1"></span>
-      <button class="ghost" id="cfg-cancel">取消</button>
-      <button id="cfg-save">保存</button>
     </div>
   </div>
 </div>
@@ -984,7 +931,8 @@ html[data-theme="light"] header{background:#fff}
 
 
 
-<script src="/static/app.b2b97310e162.js"></script>
+<script src="/static/app.7bd19fcd2462.js"></script>
+<script src="/static/about.js"></script>
 
 <!-- 分类知识库：在界面里弹一层，不再另开窗口（2026-11-20 项目主反馈） -->
 <div id="kb-admin-mask" style="display:none;position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(6,10,18,.72);z-index:9998">
@@ -993,7 +941,7 @@ html[data-theme="light"] header{background:#fff}
               box-shadow:0 18px 60px rgba(0,0,0,.45)">
     <div style="display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line,#2a3550)">
       <b style="font-size:13px">分类知识库</b>
-      <span style="font-size:12px;color:var(--muted,#8fa0bd)">每个库一个独立文件；挂文件夹、授权、索引都在这页</span>
+      <span style="font-size:12px;color:var(--muted,#8fa0bd)">管理文件夹、访问权限和索引</span>
       <span style="flex:1"></span>
       <button id="kb-admin-close" style="padding:3px 12px;border-radius:6px;border:1px solid var(--line,#2a3550);
               background:var(--panel2,#1b2334);color:var(--fg,#dfe6f5);cursor:pointer;font-size:12px">关闭</button>

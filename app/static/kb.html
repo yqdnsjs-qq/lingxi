@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>灵犀 · 分类知识库</title>
+<style>
+  :root { color-scheme: dark; }
+  body { margin:0; background:#16181d; color:#e6e6e6; font:14px/1.6 "Microsoft YaHei",system-ui,sans-serif; }
+  header { padding:14px 20px; border-bottom:1px solid #2a2d35; display:flex; gap:12px; align-items:center; }
+  header h1 { font-size:16px; margin:0; font-weight:600; }
+  header .hint { color:#8a8f9a; font-size:12px; }
+  main { padding:18px 20px; display:grid; grid-template-columns:320px 1fr; gap:18px; }
+  .panel { background:#1c1f26; border:1px solid #2a2d35; border-radius:10px; padding:12px; }
+  .kb { padding:9px 10px; border-radius:8px; cursor:pointer; display:flex; justify-content:space-between; gap:8px; }
+  .kb:hover { background:#232733; }
+  .kb.active { background:#2b3550; outline:1px solid #4a68a8; }
+  .kb b { font-weight:600; }
+  .kb small { color:#8a8f9a; display:block; font-size:11px; }
+  .tag { font-size:11px; color:#9fb3d9; }
+  input, button { font:inherit; }
+  input[type=text] { background:#12141a; color:#e6e6e6; border:1px solid #333844; border-radius:6px; padding:5px 8px; }
+  button { background:#2b3550; color:#dfe6f5; border:1px solid #3d4a66; border-radius:6px; padding:5px 11px; cursor:pointer; }
+  button.ghost { background:transparent; }
+  button.danger { border-color:#7a3a3a; color:#f0b4b4; }
+  button:disabled { opacity:.5; cursor:default; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  td, th { text-align:left; padding:5px 6px; border-bottom:1px solid #262a33; }
+  th { color:#8a8f9a; font-weight:500; font-size:12px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:10px; }
+  #msg { color:#9fb3d9; font-size:12px; min-height:18px; }
+  .muted { color:#7e838e; }
+</style>
+<link rel="stylesheet" href="/static/fluent.css">
+<script src="/static/fluent.js"></script>
+</head>
+<body class="lx-kb">
+<header>
+  <h1>分类知识库</h1>
+  <span class="hint">删除或重建一个知识库，不会影响其他知识库。</span>
+  <span style="flex:1"></span>
+  <a class="hint" href="/static/search.html" style="color:#9fb3d9">返回搜索</a>
+</header>
+<main>
+  <section class="panel">
+    <div class="row">
+      <input id="new-title" type="text" placeholder="新知识库名字，如 印前规范" style="flex:1">
+      <button id="btn-new">新建</button>
+    </div>
+    <div id="kb-list"></div>
+    <div id="msg"></div>
+  </section>
+  <section class="panel" id="detail">
+    <p class="muted">选择知识库，查看文件夹、索引和访问权限。</p>
+  </section>
+</main>
+<script src="/static/kb.js?v=20261230"></script>
+</body>
+</html>

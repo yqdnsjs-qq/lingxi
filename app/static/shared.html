@@ -27,21 +27,23 @@
   .ok{color:var(--ok)} .bad{color:var(--bad)}
   a{color:var(--accent)}
 </style>
+<link rel="stylesheet" href="/static/fluent.css">
+<script src="/static/fluent.js"></script>
 </head>
-<body>
+<body class="lx-shared">
 <div class="wrap">
   <div style="margin:0 0 14px">
     <a href="/search" style="display:inline-block;padding:7px 14px;border-radius:9px;
        border:1px solid var(--line);color:var(--fg);text-decoration:none;
-       background:var(--panel2);font-size:14px">← 返回搜索界面</a>
-    <span class="hint" style="margin-left:10px">（本机如果是独立窗口打开，用这个按钮回去）</span>
+       background:var(--panel2);font-size:14px">← 返回灵犀</a>
+
   </div>
   <h1>共享设置 <span class="hint" id="who"></span>
     <span class="hint" id="hint-scope"></span></h1>
   <div class="hint">
     <b>共享</b> = 所有登录用户都能搜到、问答能引用；<b>私有</b> = 只有归属人能看到。<br>
     点「👥 指定人」可以<b>只共享给某几个人</b> —— 别人看得到、搜得到，
-    但改不了也删不了 ✓ 改完立刻生效，不用重建索引。
+    但不能修改或删除。共享设置立即生效。
   </div>
   <div class="msg" id="msg"></div>
   <table>

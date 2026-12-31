@@ -836,6 +836,9 @@ class FolderConfig:
             "chunk_chars": self.chunk_chars,
             "max_file_mb": self.max_file_mb,
             "max_chunks_per_file": self.max_chunks_per_file,
+            "chunk_overlap": self.chunk_overlap,
+            "batch_size": self.search_batch_size,
+            "ocr_enabled": self.ocr_enabled,
         }
 
 

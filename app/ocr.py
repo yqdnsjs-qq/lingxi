@@ -68,7 +68,7 @@ def _p(env: str, ini_key: str, default: str) -> Path:
 
     界面上填了就用界面的 ✓（这是主路径）
     没填但有环境变量就用环境变量 ✓（兼容 ocr-env.bat）
-    都没有就用默认值 ✓（开发机的 D:/GJ/...，保证本机原样可用）
+    都没有时，在灵犀安装目录下查找引擎。
     """
     v = (_ini_ocr().get(ini_key) or "").strip()
     if v:
@@ -80,8 +80,10 @@ def _p(env: str, ini_key: str, default: str) -> Path:
 
 
 def invalidate_cache() -> None:
-    """界面改完路径后调一下，让 _ini_ocr() 立刻重新读。"""
+    """重新读取路径和调用参数，保留显存锁及已启动服务的进程记录。"""
+    global ENGINES
     _INI_CACHE.update({"at": 0.0, "vals": {}})
+    ENGINES = _build_engines()
 
 # ============================================================ 显存互斥（重要）
 # 项目主 2026-10-19：
@@ -166,7 +168,7 @@ def _mineru4_vlm() -> str:
 
 
 def _mineru4_dir() -> Path:
-    return _p("EG2_OCR_MINERU4_DIR", "mineru4_dir", r"D:\GJ\MinerU\v4")
+    return _p("EG2_OCR_MINERU4_DIR", "mineru4_dir", str(ROOT / "MinerU/v4"))
 
 
 def _mineru4_tier() -> str:
@@ -220,69 +222,74 @@ def _mineru4_args() -> list[str]:
             "--ocr-mode", _mineru4_ocr_mode()]
 
 
-ENGINES: dict[str, dict] = {
-    "ppocr": {
-        "python": _p("EG2_OCR_PPOCR_PY", "ppocr_python",
-                     r"D:\GJ\PP-OCRv6\.venv\Scripts\python.exe"),
-        "bridge": _p("EG2_OCR_PPOCR_BRIDGE", "ppocr_bridge",
-                     r"D:\GJ\PP-OCRv6\_lingxi_bridge.py"),
-        "args": ["--device", "gpu:0"],
-        "label": "PP-OCRv6（PaddleOCR，快、带坐标）",
-        "gpu": True,
-    },
-    "ppocr_cpu": {
-        "python": _p("EG2_OCR_PPOCR_PY", "ppocr_python",
-                     r"D:\GJ\PP-OCRv6\.venv\Scripts\python.exe"),
-        "bridge": _p("EG2_OCR_PPOCR_BRIDGE", "ppocr_bridge",
-                     r"D:\GJ\PP-OCRv6\_lingxi_bridge.py"),
-        "args": ["--device", "cpu"],
-        "label": "PP-OCRv6（CPU 模式，慢但不占显存）",
-        "gpu": False,
-    },
-    "rapid": {
-        "python": _p("EG2_OCR_RAPID_PY", "rapid_python",
-                     r"D:\GJ\lingxi-ocr-rapid\.venv\Scripts\python.exe"),
-        "bridge": _p("EG2_OCR_RAPID_BRIDGE", "rapid_bridge",
-                     r"D:\GJ\lingxi-ocr-rapid\bridge.py"),
-        "args": [],
-        "label": "RapidOCR（最轻，纯 CPU）",
-        "gpu": False,
-    },
-    "mineru": {
-        "python": _p("EG2_OCR_MINERU_PY", "mineru_python",
-                     r"D:\GJ\MinerU\runtime\python\python.exe"),
-        "bridge": _p("EG2_OCR_MINERU_BRIDGE", "mineru_bridge",
-                     r"D:\GJ\MinerU\tools\submit_mineru_task.py"),
-        # ★ 2026-11-02：地址改成可配。MinerU 默认也是 8000，会和 OXR 抢端口 ✗
-        "args": ["--backend", "pipeline", "--api-url", _mineru_api()],
-        "label": "MinerU v3（结构化 Markdown + 自动提图）",
-        "gpu": True,
-    },
-    "mineru4": {
-        # ★ 2026-11-05：v4 和 v3 **并存**，各自独立目录、独立服务。
-        #   v4 的优势（实测）：表格还原成 Markdown 表格、竖排古籍扫描件准确得多；
-        #   代价：要 :8100（解析）+ :8101（VLM）两个服务，常驻约 4 GB 显存，
-        #   所以默认**按需启动、跑完即停**（见 start_mineru4 / stop_mineru4）✓
-        "python": _p("EG2_OCR_MINERU4_PY", "mineru4_python",
-                     r"D:\GJ\MinerU\v4\runtime\python\python.exe"),
-        "bridge": _p("EG2_OCR_MINERU4_BRIDGE", "mineru4_bridge",
-                     str(ROOT / "run" / "ocr_bridges" / "mineru4_bridge.py")),
-        "args_fn": _mineru4_args,        # 每次调用现算（tier / ocr_mode 可改）
-        "label": "MinerU v4（表格 basic / 扫描件 standard，用完即停）",
-        "gpu": True,
-    },
-    "oxr": {
-        # ★ 2026-11-02 项目主新部署了 OXR（D:\GJ\AIOXR），走 HTTP 桥接进来。
-        #   它自己带三个服务（解析 8000 / 模型 8080 / 布局 8081），
-        #   灵犀这边只发 HTTP，不占自己的显存，也不会互相抢卡 ✓
-        "python": _p("EG2_OCR_OXR_PY", "oxr_python", sys.executable),
-        "bridge": _p("EG2_OCR_OXR_BRIDGE", "oxr_bridge",
-                     str(ROOT / "run" / "ocr_bridges" / "oxr_bridge.py")),
-        "args": ["--api", _ini_ocr().get("oxr_api", "http://127.0.0.1:8000")],
-        "label": "OXR（版面理解 + 表格还原，最像原文）",
-        "gpu": False,          # 用 AIOXR 那边的显存，不算灵犀的
-    },
-}
+def _build_engines() -> dict[str, dict]:
+    """按当前配置构建解释器、桥接路径与调用参数。"""
+    return {
+        "ppocr": {
+            "python": _p("EG2_OCR_PPOCR_PY", "ppocr_python",
+                         str(ROOT / "PP-OCRv6/.venv/Scripts/python.exe")),
+            "bridge": _p("EG2_OCR_PPOCR_BRIDGE", "ppocr_bridge",
+                         str(ROOT / "PP-OCRv6/_lingxi_bridge.py")),
+            "args": ["--device", "gpu:0"],
+            "label": "PP-OCRv6（PaddleOCR，快、带坐标）",
+            "gpu": True,
+        },
+        "ppocr_cpu": {
+            "python": _p("EG2_OCR_PPOCR_PY", "ppocr_python",
+                         str(ROOT / "PP-OCRv6/.venv/Scripts/python.exe")),
+            "bridge": _p("EG2_OCR_PPOCR_BRIDGE", "ppocr_bridge",
+                         str(ROOT / "PP-OCRv6/_lingxi_bridge.py")),
+            "args": ["--device", "cpu"],
+            "label": "PP-OCRv6（CPU 模式，慢但不占显存）",
+            "gpu": False,
+        },
+        "rapid": {
+            "python": _p("EG2_OCR_RAPID_PY", "rapid_python",
+                         str(ROOT / "ocr-rapid/.venv/Scripts/python.exe")),
+            "bridge": _p("EG2_OCR_RAPID_BRIDGE", "rapid_bridge",
+                         str(ROOT / "ocr-rapid/bridge.py")),
+            "args": [],
+            "label": "RapidOCR（最轻，纯 CPU）",
+            "gpu": False,
+        },
+        "mineru": {
+            "python": _p("EG2_OCR_MINERU_PY", "mineru_python",
+                         str(ROOT / "MinerU/runtime/python/python.exe")),
+            "bridge": _p("EG2_OCR_MINERU_BRIDGE", "mineru_bridge",
+                         str(ROOT / "MinerU/tools/submit_mineru_task.py")),
+            # ★ 2026-11-02：地址改成可配。MinerU 默认也是 8000，会和 OXR 抢端口 ✗
+            "args": ["--backend", "pipeline", "--api-url", _mineru_api()],
+            "label": "MinerU v3（结构化 Markdown + 自动提图）",
+            "gpu": True,
+        },
+        "mineru4": {
+            # ★ 2026-11-05：v4 和 v3 **并存**，各自独立目录、独立服务。
+            #   v4 的优势（实测）：表格还原成 Markdown 表格、竖排古籍扫描件准确得多；
+            #   代价：要 :8100（解析）+ :8101（VLM）两个服务，常驻约 4 GB 显存，
+            #   所以默认**按需启动、跑完即停**（见 start_mineru4 / stop_mineru4）✓
+            "python": _p("EG2_OCR_MINERU4_PY", "mineru4_python",
+                         str(ROOT / "MinerU/v4/runtime/python/python.exe")),
+            "bridge": _p("EG2_OCR_MINERU4_BRIDGE", "mineru4_bridge",
+                         str(ROOT / "run" / "ocr_bridges" / "mineru4_bridge.py")),
+            "args_fn": _mineru4_args,        # 每次调用现算（tier / ocr_mode 可改）
+            "label": "MinerU v4（表格 basic / 扫描件 standard，用完即停）",
+            "gpu": True,
+        },
+        "oxr": {
+            # ★ 2026-11-02 项目主新部署了 OXR，走 HTTP 桥接进来。
+            #   它自己带三个服务（解析 8000 / 模型 8080 / 布局 8081），
+            #   灵犀这边只发 HTTP，不占自己的显存，也不会互相抢卡 ✓
+            "python": _p("EG2_OCR_OXR_PY", "oxr_python", sys.executable),
+            "bridge": _p("EG2_OCR_OXR_BRIDGE", "oxr_bridge",
+                         str(ROOT / "run" / "ocr_bridges" / "oxr_bridge.py")),
+            "args": ["--api", _ini_ocr().get("oxr_api", "http://127.0.0.1:8000")],
+            "label": "OXR（版面理解 + 表格还原，最像原文）",
+            "gpu": False,          # 用 AIOXR 那边的显存，不算灵犀的
+        },
+    }
+
+
+ENGINES: dict[str, dict] = _build_engines()
 
 
 _ENG_CACHE = {"at": 0.0, "value": []}          # 引擎可用性缓存（8 秒）★2026-11-20
@@ -383,6 +390,114 @@ def _portable_env(root: Path, home: str = "portable-home") -> dict:
     }
 
 
+def _stop_owned_mineru_api(wait_seconds: int = 40) -> tuple[bool, str]:
+    """只关闭本模块保存的 Popen 管道，不根据端口或 PID 结束外部服务。"""
+    global _mineru_owned_process, _mineru_started_pid
+    with _mineru_owned_lock:
+        proc = _mineru_owned_process
+        if proc is None:
+            return True, "未启动本模块所属的 MinerU，保留外部服务"
+        if proc.poll() is None:
+            if proc.stdin is None:
+                return False, "本模块所属 MinerU 缺少关闭管道，保留进程等待人工检查"
+            try:
+                if not proc.stdin.closed:
+                    proc.stdin.close()
+                proc.wait(timeout=max(0.1, float(wait_seconds)))
+            except subprocess.TimeoutExpired:
+                return False, f"已请求 MinerU 优雅退出，{wait_seconds} 秒内仍未结束"
+            except Exception as exc:
+                return False, f"请求 MinerU 退出失败：{type(exc).__name__}: {exc}"
+        else:
+            try:
+                if proc.stdin is not None and not proc.stdin.closed:
+                    proc.stdin.close()
+            except Exception:
+                pass
+        if proc.poll() is None:
+            return False, "MinerU 尚未退出，保留所属进程记录"
+        if _mineru_started_pid == proc.pid:
+            _mineru_started_pid = None
+        _mineru_owned_process = None
+        return True, f"本模块所属 MinerU 已优雅退出（PID {proc.pid}）"
+
+
+def _start_local_mineru_api(config_name: str, wait_seconds: int = 120) -> tuple[bool, str]:
+    """使用已安装的 pip 环境和本地权重，按需启动；不套用旧便携包环境。"""
+    global _mineru_owned_process, _mineru_started_pid
+    with _mineru_owned_lock:
+        # 既有服务不归本模块管理，收尾时也不会结束它。
+        if mineru_api_alive():
+            return True, "MinerU 已在运行，复用现有服务"
+        proc = _mineru_owned_process
+        if proc is not None and proc.poll() is not None:
+            _stop_owned_mineru_api()
+            proc = None
+        if proc is None:
+            from urllib.parse import urlsplit
+
+            try:
+                api_parts = urlsplit(_mineru_api())
+                if (api_parts.scheme != "http"
+                        or api_parts.hostname not in ("127.0.0.1", "localhost")
+                        or api_parts.username or api_parts.password
+                        or api_parts.query or api_parts.fragment
+                        or api_parts.path not in ("", "/")):
+                    return False, "本机 MinerU API 须为 http://127.0.0.1:端口"
+                port = api_parts.port or 8000
+                root = _p("EG2_OCR_MINERU_DIR", "mineru_dir", str(ROOT / "MinerU")).resolve(strict=True)
+                py = Path(ENGINES["mineru"]["python"]).resolve(strict=True)
+                config = Path(config_name).resolve(strict=True)
+                if not root.is_dir() or not py.is_file() or not config.is_file():
+                    return False, "MinerU 安装目录、Python 或本地模型配置不存在"
+                with config.open("r", encoding="utf-8-sig") as handle:
+                    model_config = json.load(handle)
+                if not isinstance(model_config, dict):
+                    return False, "MinerU 本地模型配置必须是 JSON 对象"
+                log_dir = root / "logs"
+                output_dir = ROOT / ".cache" / "mineru" / "tasks"
+                temporary_dir = ROOT / ".cache" / "tmp"
+                for directory in (log_dir, output_dir, temporary_dir):
+                    directory.mkdir(parents=True, exist_ok=True)
+                env = _clean_env()
+                env.update({
+                    "MINERU_MODEL_SOURCE": "local",
+                    "MINERU_TOOLS_CONFIG_JSON": str(config),
+                    "HF_HUB_OFFLINE": "1",
+                    "TRANSFORMERS_OFFLINE": "1",
+                    "MINERU_VIRTUAL_VRAM_SIZE": "5",
+                    "MINERU_PROCESSING_WINDOW_SIZE": "1",
+                    "MINERU_API_MAX_CONCURRENT_REQUESTS": "1",
+                    "MINERU_API_OUTPUT_ROOT": str(output_dir),
+                    "MINERU_API_SHUTDOWN_ON_STDIN_EOF": "1",
+                    "TEMP": str(temporary_dir),
+                    "TMP": str(temporary_dir),
+                })
+                command = [str(py), "-I", "-B", str(ROOT / "run/ocr_bridges/mineru_local_api.py"),
+                           "--host", "127.0.0.1", "--port", str(port),
+                           "--enable-vlm-preload", "false"]
+                with (log_dir / f"lingxi-api{port}.log").open("ab") as logf:
+                    proc = subprocess.Popen(
+                        command, cwd=str(root), stdout=logf, stderr=subprocess.STDOUT,
+                        stdin=subprocess.PIPE, env=env,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                _mineru_owned_process = proc
+                _mineru_started_pid = proc.pid
+            except Exception as exc:
+                return False, f"启动本机 MinerU 失败：{type(exc).__name__}: {exc}"
+        began = time.monotonic()
+        while time.monotonic() - began < max(0.0, float(wait_seconds)):
+            if proc.poll() is not None:
+                code = proc.returncode
+                _stop_owned_mineru_api()
+                return False, f"MinerU 启动时退出（状态 {code}），请查看安装目录 logs 日志"
+            if mineru_api_alive():
+                return True, f"本机 MinerU 已就绪（PID {proc.pid}）"
+            time.sleep(min(1.0, max(0.01, float(wait_seconds))))
+        stopped, reason = _stop_owned_mineru_api()
+        return False, f"等了 {wait_seconds} 秒 MinerU 仍未就绪；{reason}"
+
+
 def start_mineru_api(wait_seconds: int = 120) -> tuple[bool, str]:
     """按需启动 v3 的 API。
 
@@ -391,11 +506,14 @@ def start_mineru_api(wait_seconds: int = 120) -> tuple[bool, str]:
       而本项目实际用的是 8100（`_api8100.cmd`）。现在直接按**配置里的地址**起，
       只用 127.0.0.1 ✓
     """
+    local_config = (_ini_ocr().get("mineru_config") or "").strip()
+    if local_config:
+        return _start_local_mineru_api(local_config, wait_seconds)
     if mineru_api_alive():
         return True, "已经在跑"
     api = _mineru_api()
     port = _port_of(api, 8000)
-    root = _p("EG2_OCR_MINERU_DIR", "mineru_dir", r"D:\GJ\MinerU")
+    root = _p("EG2_OCR_MINERU_DIR", "mineru_dir", str(ROOT / "MinerU"))
     py = Path(ENGINES["mineru"]["python"])
     if not py.is_file():
         return False, f"找不到 v3 的 python：{py}"
@@ -541,13 +659,19 @@ def stop_mineru4(wait_seconds: int = 40) -> tuple[bool, str]:
 
 def ensure_engine_ready(engine: str) -> tuple[bool, str]:
     """跑 OCR 前把引擎需要的服务拉起来（只有 MinerU 系列需要）✓"""
+    if engine == "mineru":
+        return start_mineru_api()
     if engine == "mineru4":
         return start_mineru4()
     return True, ""
 
 
 def shutdown_engine(engine: str) -> tuple[bool, str]:
-    """跑完收尾：v4 默认**用完即停**，清显存 ✓"""
+    """按配置收尾，只结束本模块启动的本机 MinerU；v4 保留原行为。"""
+    if engine == "mineru" and (_ini_ocr().get("mineru_config") or "").strip():
+        autostop = (_ini_ocr().get("mineru_autostop") or "no").strip().lower()
+        if autostop in ("yes", "true", "1", "on"):
+            return _stop_owned_mineru_api()
     if engine == "mineru4" and _mineru4_autostop():
         return stop_mineru4()
     return True, ""
@@ -600,7 +724,7 @@ def run_engine(engine: str, images: list[Path],
     if engine == "mineru" and not mineru_api_alive():
         return {"ok": False, "engine": engine,
                 "error": "MinerU v3 的 API 没在跑（界面上点「启动 MinerU」或跑 "
-                         "D:\\GJ\\MinerU\\_api8100.cmd）",
+                         "安装目录下的 _api8100.cmd）",
                 "pages": []}
     if engine == "mineru4" and not mineru4_api_alive():
         return {"ok": False, "engine": engine,
@@ -608,7 +732,7 @@ def run_engine(engine: str, images: list[Path],
                 "pages": []}
     if engine == "oxr" and not oxr_api_alive():
         return {"ok": False, "engine": engine,
-                "error": "OXR 的解析服务没在跑（先运行 D:\\GJ\\AIOXR\\1-启动 OXR.bat）",
+                "error": "OXR 的解析服务没在跑（先运行 OXR 安装目录下的启动脚本）",
                 "pages": []}
 
     files = [str(p) for p in images]
@@ -670,6 +794,8 @@ def ocr_images(images: list[Path], engine: str = "ppocr",
 
 
 _mineru_started_pid: int | None = None      # 我们自己启动的 API 进程（记下来最稳）
+_mineru_owned_process: subprocess.Popen | None = None  # 本机 pip 分支所属进程
+_mineru_owned_lock = threading.RLock()  # 防止重复按需启动或交错收尾
 
 
 def _proc_cmdline(pid: int) -> str:
@@ -725,6 +851,8 @@ def stop_mineru_api(wait_seconds: int = 40) -> tuple[bool, str]:
          · MinerU 的 API
        按名字杀会把它们一起杀掉 ✗
     """
+    if (_ini_ocr().get("mineru_config") or "").strip():
+        return _stop_owned_mineru_api(wait_seconds)
     global _mineru_started_pid
     pid = _mineru_started_pid or mineru_api_pid()
     if not pid:
@@ -862,7 +990,7 @@ def ocr_pdf(pdf: Path, engine: str = "", max_pages: int = 0,
         engine = pick_engine(has_text=False)
     if not engine:
         result["notice"] = (result["notice"] + " 没有可用的 OCR 引擎（检查 "
-                            "D:\\GJ\\PP-OCRv6 与 D:\\GJ\\lingxi-ocr-rapid）").strip()
+                            "设置里的文字识别引擎路径）").strip()
         return result
 
     tmp = work_dir or Path(tempfile.mkdtemp(prefix="eg2ocr_"))
@@ -870,7 +998,7 @@ def ocr_pdf(pdf: Path, engine: str = "", max_pages: int = 0,
     done = 0
     # ★ 2026-11-05：MinerU v4 按需启动 —— 整份 PDF 只起一次，
     #   跑完（finally）立刻停掉、把显存还回来 ✓
-    #   v3 保持原样：用户自己起 run-api / _api8100，灵犀只做"没起就给提示"。
+    #   本机 v3 配置了 mineru_config 后也按需启动并收尾；旧便携模式保留原行为。
     ready, why = ensure_engine_ready(engine)
     if not ready:
         result["notice"] = (result["notice"] + " " + f"引擎 {engine} 启动失败：{why}").strip()
@@ -1021,7 +1149,9 @@ def _usable(name: str) -> bool:
     if not (Path(spec.get("python", "")).is_file()
             and Path(spec.get("bridge", "")).is_file()):
         return False
-    if name == "mineru" and not mineru_api_alive():
+    if (name == "mineru"
+            and not (_ini_ocr().get("mineru_config") or "").strip()
+            and not mineru_api_alive()):
         return False
     return True            # mineru4 不查"服务在不在"：它自己会按需起来 ✓
 

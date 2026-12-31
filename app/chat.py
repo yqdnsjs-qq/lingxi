@@ -15,9 +15,13 @@ transformers / torch 已经装好了，所以这里只加载一个本地下载�
 from __future__ import annotations
 
 import logging
+import queue
 import re
 import threading
+import time
 from pathlib import Path
+
+from . import gguf
 
 log = logging.getLogger("eg2.chat")
 
@@ -30,13 +34,14 @@ class ChatEngine:
     def __init__(self, cfg, model_dir=None):
         self.cfg = cfg
         self._dir_override = Path(model_dir) if model_dir else None
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._model = None
         self._tok = None
         self._torch = None
         self._vram_limit = 0
         self._device = None
         self._note = ""
+        self._load_count = 0
 
     # ---------------- 路径 ----------------
     @property
@@ -48,12 +53,20 @@ class ChatEngine:
 
     @property
     def is_loaded(self) -> bool:
+        if isinstance(self._model, gguf.LocalGGUF):
+            return self._model.proc.poll() is None
         return self._model is not None
+
+    @property
+    def load_count(self) -> int:
+        """本实例成功完成的实际加载次数；卸载/换目录不清零。"""
+        return self._load_count
 
     def switch_to(self, path) -> None:
         """换模型：先卸下当前的腾显存，再指向新目录（下次提问时加载）。"""
-        self.unload()
-        self._dir_override = Path(path)
+        with self._lock:
+            self.unload()
+            self._dir_override = Path(path)
 
     @property
     def note(self) -> str:
@@ -63,6 +76,8 @@ class ChatEngine:
         d = self.model_dir
         if not d.is_dir():
             return False, f"没有对话模型目录：{d}（用 app\\fetch_llm.py 下载）"
+        if gguf.weight(d):
+            return gguf.check(d)
         if not (d / "config.json").exists():
             return False, f"目录里没有 config.json：{d}"
         has_weight = any(d.glob("*.safetensors")) or any(d.glob("*.bin"))
@@ -72,11 +87,13 @@ class ChatEngine:
 
     # ---------------- 加载 ----------------
     def _load(self) -> None:
-        if self._model is not None:
+        if self.is_loaded:
             return
         with self._lock:
-            if self._model is not None:
+            if self.is_loaded:
                 return
+            if self._model is not None:
+                self.unload()
             import json
 
             import torch
@@ -89,6 +106,14 @@ class ChatEngine:
                 device, dtype = "cuda", torch.bfloat16
             else:
                 device, dtype = "cpu", torch.float32
+
+            if gguf.weight(d):
+                self._model = gguf.LocalGGUF(d, device)
+                self._device = device
+                self._is_vl = False
+                self._load_count += 1
+                log.info("已内置加载 %s，设备 %s", d.name, device)
+                return
 
             # 判断是不是视觉语言模型（VL）。
             # VL 必须用 Qwen2_5_VLForConditionalGeneration + AutoProcessor，
@@ -112,9 +137,9 @@ class ChatEngine:
             if self._is_vl:
                 from transformers import (AutoProcessor,
                                           Qwen2_5_VLForConditionalGeneration)
-                self._proc = AutoProcessor.from_pretrained(str(d))
+                self._proc = AutoProcessor.from_pretrained(str(d), local_files_only=True)
                 self._tok = getattr(self._proc, "tokenizer", self._proc)
-                kw = dict(dtype=dtype, low_cpu_mem_usage=True)
+                kw = dict(dtype=dtype, low_cpu_mem_usage=True, local_files_only=True)
                 if self._vram_limit and device == "cuda":
                     # 用 accelerate 把超出上限的层放 CPU。
                     # max_memory 只对 device_map 生效，所以两者要一起给。
@@ -125,16 +150,18 @@ class ChatEngine:
                     self._model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
                         str(d), **kw).eval()
                     self._device = "cuda"
+                    self._load_count += 1
                     return
                 self._model = Qwen2_5_VLForConditionalGeneration.from_pretrained(
                     str(d), **kw).to(device).eval()
             else:
                 from transformers import AutoModelForCausalLM, AutoTokenizer
                 self._proc = None
-                self._tok = AutoTokenizer.from_pretrained(str(d))
+                self._tok = AutoTokenizer.from_pretrained(str(d), local_files_only=True)
                 self._model = AutoModelForCausalLM.from_pretrained(
-                    str(d), dtype=dtype, low_cpu_mem_usage=True)
+                    str(d), dtype=dtype, low_cpu_mem_usage=True, local_files_only=True)
                 self._model = self._model.to(device).eval()
+            self._load_count += 1
 
     def set_vram_limit(self, mb: int) -> None:
         """给下一次加载设显存上限（MB）。0 = 不限。
@@ -144,9 +171,10 @@ class ChatEngine:
         自动放到 CPU，显存立刻降下来。**完全可逆** —— 设回 0 就恢复。
         代价：放 CPU 的那部分层慢一些。
         """
-        self._vram_limit = max(0, int(mb or 0))
-        if self._model is not None:
-            self.unload()          # 下次用新上限重新加载
+        with self._lock:
+            self._vram_limit = max(0, int(mb or 0))
+            if self._model is not None:
+                self.unload()          # 下次用新上限重新加载
 
     @property
     def device(self) -> str:
@@ -155,12 +183,27 @@ class ChatEngine:
     # ---------------- 生成 ----------------
     def chat(self, messages: list[dict], max_new_tokens: int = 512,
              temperature: float = 0.2, images: list | None = None) -> dict:
+        """串行生成；切换或卸载必须等本次生成完成。"""
+        with self._lock:
+            return self._chat_locked(messages, max_new_tokens, temperature, images)
+
+    def _chat_locked(self, messages: list[dict], max_new_tokens: int = 512,
+                     temperature: float = 0.2, images: list | None = None) -> dict:
         """跑一次对话。messages 形如 [{"role":"system","content":...}, ...]
 
         images: 可选，PIL 图片列表。VL 模型会看图作答；
                 纯文本模型会忽略它。
         """
         self._load()
+        if isinstance(self._model, gguf.LocalGGUF):
+            if images:
+                raise ValueError("当前量化模型只接入了文字，不能读取图片")
+            for event in self._model.stream(messages, max(32, min(int(max_new_tokens), 2048)),
+                                            temperature, self._device, time.monotonic() + 180,
+                                            lambda: False):
+                if event.get("done"):
+                    return event
+            raise RuntimeError("本机模型没有完成回答")
         torch = self._torch
         gen = dict(max_new_tokens=max(32, min(int(max_new_tokens), 2048)),
                    do_sample=temperature > 0.05,
@@ -206,10 +249,155 @@ class ChatEngine:
                 "completion_tokens": int(out.shape[1]) - n_in,
                 "device": self._device, "vl": False}
 
+    def chat_stream(self, messages: list[dict], max_new_tokens: int = 512,
+                    temperature: float = 0.2, images: list | None = None, *,
+                    expected_model_dir=None, cancel_event=None, timeout: float = 180.0):
+        """纯文本本地增量生成，产出 delta 及一次 done 字典。
+
+        只有 worker 持引擎锁，调用方不要在外面持该锁再迭代本方法。
+        expected_model_dir 在锁内核对，避免请求校验后共享模型被切换。
+        timeout/取消逐 token 生效，不能强行中断正在执行的 CUDA 内核或加载。
+        关闭迭代器会触发取消并 join，确保不遗留后台生成线程。
+        """
+        if images:
+            raise ValueError("本地流式聊天目前只支持文字，不支持图片")
+
+        max_seconds = max(1.0, min(float(timeout), 180.0))
+        max_tokens = max(32, min(int(max_new_tokens), 2048))
+        deadline = time.monotonic() + max_seconds
+        stop = threading.Event()
+        ready = threading.Event()
+        finished = threading.Event()
+        state: dict = {}
+        expected = Path(expected_model_dir).resolve() if expected_model_dir is not None else None
+
+        def cancelled() -> bool:
+            return stop.is_set() or bool(cancel_event is not None and cancel_event.is_set())
+
+        def generate() -> None:
+            acquired = False
+            try:
+                while not cancelled() and time.monotonic() < deadline:
+                    if self._lock.acquire(timeout=0.1):
+                        acquired = True
+                        break
+                if not acquired:
+                    raise TimeoutError("本地生成已取消或等待模型超过时限")
+                if expected is not None and self.model_dir.resolve() != expected:
+                    raise ValueError("当前共享模型已改变，请刷新后重新选择")
+                self._load()
+                if self._is_vl:
+                    raise ValueError("此流式入口只支持纯文本本地模型")
+                if cancelled() or time.monotonic() >= deadline:
+                    raise TimeoutError("本地生成已取消或模型加载超过时限")
+                if isinstance(self._model, gguf.LocalGGUF):
+                    pieces = queue.Queue()
+                    state["streamer"] = iter(lambda: pieces.get(timeout=0.1), None)
+                    ready.set()
+                    try:
+                        for item in self._model.stream(messages, max_tokens, temperature,
+                                                       self._device, deadline, cancelled):
+                            if item.get("done"):
+                                state["result"] = item
+                            else:
+                                pieces.put(item["delta"])
+                    finally:
+                        pieces.put(None)
+                    return
+
+                from transformers import StoppingCriteria, StoppingCriteriaList, TextIteratorStreamer
+
+                class StopRequested(StoppingCriteria):
+                    def __call__(_self, input_ids, scores, **kwargs):
+                        return cancelled() or time.monotonic() >= deadline
+
+                streamer = TextIteratorStreamer(self._tok, skip_prompt=True,
+                                                skip_special_tokens=True, timeout=0.1)
+                state["streamer"] = streamer
+                ready.set()
+                text = self._tok.apply_chat_template(
+                    messages, tokenize=False, add_generation_prompt=True)
+                inputs = self._tok([text], return_tensors="pt")
+                original_n_in = int(inputs["input_ids"].shape[1])
+                model_context = getattr(self._model.config, "max_position_embeddings", None)
+                try:
+                    model_context = int(model_context) if model_context is not None else 8192
+                except (TypeError, ValueError, OverflowError):
+                    model_context = 8192
+                if model_context <= 0:
+                    model_context = 8192
+                input_limit = min(8192, model_context - max_tokens)
+                if input_limit < 1:
+                    raise ValueError("模型上下文不足以保留输入和请求的生成余量")
+                truncated = original_n_in > input_limit
+                if truncated:
+                    # 只裁本次输入，保留最右侧最新对话；不修改 tokenizer 全局设置。
+                    for key, value in list(inputs.items()):
+                        if getattr(value, "ndim", 0) == 2 and value.shape[1] == original_n_in:
+                            inputs[key] = value[:, -input_limit:]
+                inputs = inputs.to(self._device)
+                n_in = int(inputs["input_ids"].shape[1])
+                gen = dict(max_new_tokens=max_tokens,
+                           do_sample=temperature > 0.05, repetition_penalty=1.05,
+                           pad_token_id=self._tok.eos_token_id,
+                           streamer=streamer,
+                           stopping_criteria=StoppingCriteriaList([StopRequested()]))
+                if temperature > 0.05:
+                    gen["temperature"] = max(0.05, min(float(temperature), 1.5))
+                with self._torch.no_grad():
+                    out = self._model.generate(**inputs, **gen)
+                state["result"] = {
+                    "answer": self._tok.decode(out[0][n_in:], skip_special_tokens=True).strip(),
+                    "prompt_tokens": n_in, "completion_tokens": int(out.shape[1]) - n_in,
+                    "device": self._device, "vl": False, "input_truncated": truncated,
+                }
+            except BaseException as exc:
+                state["error"] = exc
+            finally:
+                if acquired:
+                    self._lock.release()
+                finished.set()
+                ready.set()
+
+        worker = threading.Thread(target=generate, name="eg2-local-chat-stream", daemon=False)
+        worker.start()
+        try:
+            while not ready.wait(0.1):
+                if time.monotonic() >= deadline:
+                    stop.set()
+            streamer = state.get("streamer")
+            if streamer is not None:
+                while True:
+                    if time.monotonic() >= deadline:
+                        stop.set()
+                    try:
+                        piece = next(streamer)
+                    except queue.Empty:
+                        if finished.is_set():
+                            break
+                        continue
+                    except StopIteration:
+                        break
+                    if piece:
+                        yield {"delta": piece}
+            worker.join()
+            if "error" in state:
+                raise state["error"]
+            if cancelled() or time.monotonic() >= deadline:
+                raise TimeoutError("本地生成已取消或超过时限")
+            yield {"done": True, **state["result"]}
+        finally:
+            stop.set()
+            worker.join()
+
     def unload(self) -> None:
         """腾显存：把模型从显卡上摘下来。"""
         with self._lock:
             if self._model is None:
+                return
+            if isinstance(self._model, gguf.LocalGGUF):
+                self._model.close()
+                self._model = self._device = None
                 return
             try:
                 self._model.to("cpu")

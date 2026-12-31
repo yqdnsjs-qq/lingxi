@@ -176,7 +176,8 @@ def create_app(cfg: Config, engine: EmbeddingEngine, store: Store | None = None)
         log.warning("知识库自动同步钩子没挂上：%s", _kb_exc)
     app.state.store = store
     app.state.indexer = indexer
-    app.include_router(create_search_router(cfg, store, engine, indexer))
+    search_router = create_search_router(cfg, store, engine, indexer)
+    app.include_router(search_router)
     app.include_router(create_settings_router(cfg, store, engine, indexer))
 
     # 聊天标签页（会话保存 + 联网搜索）—— 注意缩进：这段在函数内部
@@ -184,7 +185,8 @@ def create_app(cfg: Config, engine: EmbeddingEngine, store: Store | None = None)
         from app.chat_api import create_router as create_chat2_router
     except ImportError:
         from .chat_api import create_router as create_chat2_router
-    app.include_router(create_chat2_router(cfg, store, engine))
+    app.include_router(create_chat2_router(
+        cfg, store, engine, local_chat_engine=search_router.local_chat_engine))
 
     # 账号与会话（多人使用 P1）：本阶段只**提供能力**，不拦截既有接口 ——
     # 拦截要和登录界面一起上（P2/P3），否则升级后会被自己锁在外面。
@@ -219,6 +221,8 @@ def create_app(cfg: Config, engine: EmbeddingEngine, store: Store | None = None)
     except ImportError:                                       # pragma: no cover
         from .admin_api import create_router as create_admin_router
     app.include_router(create_admin_router(cfg))
+    from app.updates import create_router as create_updates_router
+    app.include_router(create_updates_router(cfg))
 
     # 预览/原图接口的可见性守卫（多人 P2-b）：**和登录守卫不同，它默认就开着** ✓
     # 因为它是"数据不该被看到"的最后一道 —— 搜索和问答都挡住了，预览面不能漏 ✗。

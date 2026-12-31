@@ -30,18 +30,20 @@
   .ok{color:var(--ok)} .bad{color:var(--bad)}
   a{color:var(--accent)}
 </style>
+<link rel="stylesheet" href="/static/fluent.css">
+<script src="/static/fluent.js"></script>
 </head>
-<body>
+<body class="lx-users">
 <div class="wrap">
   <div style="margin:0 0 14px">
     <a href="/search" style="display:inline-block;padding:7px 14px;border-radius:9px;
        border:1px solid var(--line);color:var(--fg);text-decoration:none;
-       background:var(--panel2);font-size:14px">← 返回搜索界面</a>
+       background:var(--panel2);font-size:14px">← 返回灵犀</a>
     <a href="/static/shared.html" style="display:inline-block;padding:7px 14px;
        border-radius:9px;border:1px solid var(--line);color:var(--fg);
        text-decoration:none;background:var(--panel2);font-size:14px;
        margin-left:8px">共享设置 →</a>
-    <span class="hint" style="margin-left:10px">（本机如果是独立窗口打开，用这些按钮切换）</span>
+
   </div>
   <h1>用户管理 <span class="hint" id="who"></span></h1>
 
@@ -67,7 +69,7 @@
       <span class="hint" id="me-pwd-msg"></span>
     </div>
     <div class="hint" style="margin-top:8px">
-      改密码后，你在<b>其它设备</b>上的登录会失效（当前这台保留）✓
+      改密码后，其他设备要重新登录。这台电脑会保持登录。
     </div>
   </div>
 
@@ -79,9 +81,7 @@
       <b>允许任何人自助注册</b>
     </label>
     <div class="hint" style="margin-top:6px">
-      打开后，登录页会出现「注册」入口；注册出来的账号状态是
-      <b>待审批</b>，仍需要你在下面点「审批通过」才能登录 ✓<br>
-      关掉后，只有你能在下面「新建用户」。当前：
+      开启后，用户可以在登录页申请注册。管理员批准后才能登录。关闭后，只有管理员能创建账号。<br>
       <b id="reg-state">读取中…</b>
     </div>
   </div>
@@ -343,7 +343,7 @@ function bind() {
           await api('/api/auth/users/' + id + '/role', { role: b.dataset.val });
           say('已更新角色 ✓', 'ok');
         } else {
-          const pwd = prompt('给这个用户设置新密码（至少 6 位）');
+          const pwd = await lxPrompt('设置新密码，至少 6 位。', '', true);
           if (!pwd) { b.disabled = false; return; }
           await api('/api/auth/users/' + id + '/password', { pwd: pwd });
           say('密码已重置 ✓', 'ok');

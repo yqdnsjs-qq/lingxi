@@ -454,7 +454,16 @@ class Indexer:
                     and old["name_vec"] is not None):
                 self._update(skipped=self.status()["skipped"] + 1)
                 continue
-            work.append((path, stat, sub_of(path)))
+            _sub = sub_of(path)
+            _file_cfg = sub_cfgs.get(_sub) or fcfg
+            # 强制重建或文件变化时重置进度；只调大页数的增量续做仍保留进度。
+            if (old is not None and str(old["kind"] or "") == "pdf"
+                    and _file_cfg.ocr_enabled
+                    and (force or not (
+                        int(old["size"]) == stat.st_size
+                        and abs(float(old["mtime"]) - stat.st_mtime) < 1e-6))):
+                self.store.set_ocr_progress(int(old["id"]), 0, 0)
+            work.append((path, stat, _sub))
 
         if dir_cache:
             try:
@@ -541,7 +550,7 @@ class Indexer:
                 return False
             done = int(old["ocr_pages"] or 0)
             was = int(old["ocr_limit"] or 0)
-            now = int(getattr(self.cfg, "ocr_max_pages", 100) or 100)
+            now = int(getattr(self.cfg, "ocr_max_pages", 0) or 0)
             # ★ 单份设过页码范围（项目主 2026-10-19："以个别设置为准"）：
             #   只要还没做到那个范围的末尾，就该重扫 ✓
             try:
@@ -553,7 +562,7 @@ class Indexer:
                 if one_to <= 0:
                     return True            # 到末页 → 除非做过，否则要扫 ✓
                 return done < one_to
-            return was > 0 and was < now and done > 0
+            return was > 0 and (now == 0 or was < now) and done > 0
         except Exception:                                        # noqa: BLE001
             return False
 
@@ -566,16 +575,17 @@ class Indexer:
           "页面限制太死板…要有个提示和调节选项，超过页码限制能提醒我，也能手动修改" ✓
 
         要点：
-          · 页数受 `ocr_max_pages` 约束（默认 100）；超了**只做前 N 页** ✓
+          · 页数受 `ocr_max_pages` 约束，0 表示全部；有限上限只做前 N 页。
           · 备注里写清：共多少页、做了多少、还剩多少、怎么调大 ✓
             → 这句会存进文件的 note，界面上点「配置」或看备注就能看到 ✓
-          · 引擎由 app/ocr.py 自动挑（MinerU 优先，不可用退回 PP-OCRv6）✓
+          · 使用配置中指定的引擎，只有自动模式才交给 app/ocr.py 选择。
           · 走 gpu_slot 排队（不和别的事抢显存）✓ —— 这在 ocr_pdf 里已经做了 ✓
         """
         from . import ocr as _ocr
+        previous_text = ""
         try:
             self._update(message=f"扫描版 OCR：{path.name}")
-            limit = int(getattr(self.cfg, "ocr_max_pages", 100) or 100)
+            limit = int(getattr(self.cfg, "ocr_max_pages", 0) or 0)
             # ★ 接着做：上次已 OCR 到第 N 页 → 这次从 N+1 开始（不重做）✓
             #   项目主："调高页码数后，原已 OCR 的页面不会重新 OCR 吧"
             done_before, _old_limit = self.store.ocr_progress(file_id)
@@ -599,23 +609,45 @@ class Indexer:
                 if done_before:
                     log.info("扫描版 OCR 续做：%s 已做完前 %d 页 → 从第 %d 页开始",
                              path.name, done_before, start_page)
-            r = _ocr.ocr_pdf(path, engine="", max_pages=use_limit,
-                             start_page=start_page, end_page=want_to)
-            # 记下这次做到第几页（下次接着做）✓
-            if r.get("page_to"):
-                self.store.set_ocr_progress(file_id, int(r["page_to"]), limit)
+            # 只在有限上限确实调大时拼回旧正文；单份指定范围仍按原规则重做。
+            old_limit = int(_old_limit or 0)
+            extending_limit = (done_before > 0 and old_limit > 0
+                               and (limit == 0 or limit > old_limit)
+                               and not (one_from > 0 or one_to > 0))
+            if extending_limit:
+                old_rows = self.store._query(
+                    "SELECT text FROM chunks WHERE file_id=? AND kind=? "
+                    "ORDER BY seq, id", (file_id, "pdf"))
+                previous_text = "\n\n".join(
+                    str(row["text"] or "") for row in old_rows if row["text"])
+            selected_engine = str(getattr(self.cfg, "ocr_engine", "auto")
+                                  or "auto").strip().lower()
+            r = _ocr.ocr_pdf(
+                path, engine="" if selected_engine == "auto" else selected_engine,
+                max_pages=use_limit, start_page=start_page, end_page=want_to)
+            # 只记录成功处理的页数，不能把计划结束页当成实际完成页。
+            pages_done = int(r.get("pages_done") or 0)
+            if r.get("ok") and pages_done > 0:
+                page_from = int(r.get("page_from") or start_page)
+                completed_to = page_from + pages_done - 1
+                reported_to = int(r.get("page_to") or completed_to)
+                progress_to = min(reported_to, completed_to)
+                if progress_to >= page_from:
+                    self.store.set_ocr_progress(file_id, progress_to, limit)
         except Exception as exc:  # noqa: BLE001
             log.warning("扫描版 OCR 失败 %s：%s", path.name, exc)
-            return "", f"扫描版 OCR 失败：{type(exc).__name__}: {exc}"
+            return previous_text, f"扫描版 OCR 失败：{type(exc).__name__}: {exc}"
         if not r.get("ok"):
-            return "", (r.get("notice") or "扫描版 OCR：没识别出文字")
+            return previous_text, (r.get("notice") or "扫描版 OCR：没识别出文字")
         bits = []
         if r.get("notice"):
             bits.append(str(r["notice"]))
         bits.append(f"扫描版 OCR：本次处理第 {r.get('page_from')}~{r.get('page_to')} 页"
                     f"（共 {r.get('total_pages')} 页；引擎 {r.get('engine')}，"
                     f"{r.get('elapsed')} 秒）")
-        return str(r.get("text") or ""), "；".join(x for x in bits if x)
+        text = "\n\n".join(part for part in
+                               (previous_text, str(r.get("text") or "")) if part)
+        return text, "；".join(x for x in bits if x)
 
     # ------------------------------------------------------------ 插图登记
     def _enqueue_pdf_images(self, file_id: int, folder_id: int, path: Path,

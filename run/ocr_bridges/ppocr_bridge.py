@@ -1,7 +1,7 @@
 """PP-OCRv6 桥 —— 给「宇之语·灵犀」调用，输出统一 JSON。
 
 用法（必须用这个环境自己的 python）：
-    D:\\GJ\\PP-OCRv6\\.venv\\Scripts\\python.exe _lingxi_bridge.py <图片...> [--device gpu:0|cpu]
+    .venv\\Scripts\\python.exe _lingxi_bridge.py <图片...> [--device gpu:0|cpu]
       --device 默认 gpu:0（快）；显存不够时传 cpu ✓
       --lang   默认 ch（简体）；繁体传 chinese_cht
 

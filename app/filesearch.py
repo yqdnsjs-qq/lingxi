@@ -28,6 +28,7 @@ from starlette.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from . import desktop
+from . import gguf
 from . import difyclient          # 知识库问答页的「☁ Dify」开关要用（2026-10-22）
 from . import extract
 from .config import Config
@@ -921,7 +922,7 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
         # 先算出"已索引的文件夹"集合（规范化成大小写不敏感的绝对路径 ✓）
         # ⚠ 2026-10-17 报错修复：原来对**每个子目录**都调 `Path.resolve()` ✗，
         #   而它会对条目做 realpath —— 碰到**连不上的网络盘**（凭据失效的映射盘，
-        #   实测 Z:\Pro-Calibre）直接抛 `OSError: WinError 1326 用户名或密码不正确` ✗，
+        #   实测 Z:\Books）直接抛 `OSError: WinError 1326 用户名或密码不正确` ✗，
         #   整个目录列表变成 500「Internal Server Error」✗。
         #   现在改成纯字符串规范化（`normcase(abspath)`）：不发 IO ✓ 不碰网络盘 ✓ 也快得多 ✓。
         try:
@@ -1032,6 +1033,7 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
     _FOLD_TTL = 300.0
     _FOLD_CACHE: dict = {}
     _FOLD_LOCK = threading.Lock()
+    _FOLD_START_STAMP = store.fold_stamp()
 
     def _folders_payload(vis, wset, vm) -> dict:
         """算一次完整响应（同步、可能几秒；只在缓存没命中时跑）✓"""
@@ -1091,10 +1093,24 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
             return
         with _FOLD_LOCK:
             _FOLD_CACHE[key] = (time.time(), data)
+        if vis is None and wset is None:
+            _save_folders_snapshot(key[-1], data)
+
+    def _save_folders_snapshot(stamp: int, data: dict) -> None:
+        """只保存可供同类视图冷启动使用的最新列表。"""
+        if stamp != store.fold_stamp():
+            return
         try:
             store.set_meta("folders_json", json.dumps(data, ensure_ascii=False))
         except Exception:                                      # noqa: BLE001
             pass
+
+    def _folder_list_response(data: dict) -> dict:
+        """扫描默认值直接读当前配置，避免沿用列表缓存里的旧值。"""
+        result = copy.deepcopy(data)
+        result["ocr_allowed"] = bool(cfg.ocr_enabled)
+        result["default_dim"] = cfg.index_dim
+        return result
 
     def invalidate_folders() -> None:
         _KB_FIDS["ts"] = 0.0
@@ -1125,10 +1141,7 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
                 continue
             with _FOLD_LOCK:
                 _FOLD_CACHE[(uid, vm, None, None, stamp)] = (time.time(), data)
-            try:
-                store.set_meta("folders_json", json.dumps(data, ensure_ascii=False))
-            except Exception:                                  # noqa: BLE001
-                pass
+            _save_folders_snapshot(stamp, data)
             done += 1
         log.info("文件夹列表缓存已预热（%d 份 / 共 %d 个身份）", done, len(combos))
 
@@ -1186,32 +1199,35 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
                  None if vis is None else len(vis),
                  key[-1], bool(hit))
         if hit and _now - hit[0] < _FOLD_TTL:
-            return copy.deepcopy(hit[1])
+            return _folder_list_response(hit[1])
         if hit:
             # 过期了：这次先给旧的（毫秒级），后台刷新的给下一次 ✓
             threading.Thread(target=_folders_refresh, args=(key, vis, wset, _vm),
                              daemon=True).start()
-            return copy.deepcopy(hit[1])
+            return _folder_list_response(hit[1])
 
         # ★ 2026-11-20：冷启动第一次没有内存缓存。实测这一下要 100+ 秒
         #   （等启动期预热线程放开库连接），界面 30 秒就超时报错 ✗
         #   → 先用上次算好、存在 meta 里的那份（毫秒级），后台再刷新 ✓
-        try:
-            _raw = store.get_meta("folders_json")
-        except Exception:                                      # noqa: BLE001
-            _raw = None
+        # 文件夹有过写入后直接读当前列表。磁盘快照仅用于启动预热，并且只给无范围过滤的视图。
+        _raw = None
+        if key[-1] == _FOLD_START_STAMP and vis is None and wset is None:
+            try:
+                _raw = store.get_meta("folders_json")
+            except Exception:                                  # noqa: BLE001
+                pass
         if _raw:
             try:
                 _old = json.loads(_raw)
             except Exception:                                  # noqa: BLE001
                 _old = None
-            if _old:
+            if isinstance(_old, dict) and _old.get("view_mode") == _vm:
                 log.info("文件夹列表：用上次的结果先顶上，后台重算")
-                threading.Thread(target=_folders_refresh, args=(key, vis, wset, _vm),
-                                 daemon=True).start()
                 with _FOLD_LOCK:
                     _FOLD_CACHE[key] = (time.time() - _FOLD_TTL, _old)   # 标记过期，别挡着刷新
-                return copy.deepcopy(_old)
+                threading.Thread(target=_folders_refresh, args=(key, vis, wset, _vm),
+                                 daemon=True).start()
+                return _folder_list_response(_old)
 
         # ★ 2026-11-03：目录存在性检查会走网络盘（一次几秒），
         #   直接放在 async 里会把整个事件循环堵住（健康检查都超时）✗
@@ -1220,7 +1236,9 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
         data = await run_in_threadpool(_folders_payload, vis, wset, _vm)
         with _FOLD_LOCK:
             _FOLD_CACHE[key] = (time.time(), data)
-        return copy.deepcopy(data)
+        if vis is None and wset is None:
+            await run_in_threadpool(_save_folders_snapshot, key[-1], data)
+        return _folder_list_response(data)
 
     # ---------- 目录可用性重查（2026-10-27 项目主：NAS 重启滞后 → 显示"目录不存在"）
     def _mount_of(path: str) -> str:
@@ -1447,7 +1465,8 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
         # —— 改成合并会让"清空排除规则"失效 ✗，所以语义不动）。
         # 但要**显式**支持部分修改：传 `merge: true` 就只改提到的键 ✓
         merge = bool(payload.get("merge"))
-        merged = (_merge_config(folder.get("config"), override, payload.get("config") or {})
+        merged = (_merge_config(folder.get("config"), override, payload.get("config") or {},
+                                use_mode=bool(payload.get("mode")))
                   if merge else override)
         store.set_folder_config(folder_id, merged)
         after = FolderConfig(cfg, merged, engine).index_dim
@@ -1467,6 +1486,7 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
         return {
             "ok": True, "id": folder_id,
             "config": merged,
+            "summary": FolderConfig(cfg, merged, engine).summary(),
             "label": FC.describe(merged),
             "dropped_keys": dropped,
             "need_reindex": need_reindex,
@@ -1697,22 +1717,23 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
         import json as _json
 
         try:
-            data = _json.loads(old_json) if old_json else {}
+            data = old_json if isinstance(old_json, dict) else (_json.loads(old_json) if old_json else {})
         except (ValueError, TypeError):
             return []
         return list(data.keys()) if isinstance(data, dict) else []
 
-    def _merge_config(old_json, clean: dict, raw: dict) -> dict:
+    def _merge_config(old_json, clean: dict, raw: dict, *, use_mode: bool = False) -> dict:
         """部分修改：只改这次提到的键 ✓（`merge: true` 时才走这里）。
 
         没提到的键**保留** ✓；显式传 null 表示"回到默认"（删掉该键 ✓）。
-        默认的整体替换仍然保留 —— 前端"清空排除规则"依赖它 ✓
+        请求最外层指定扫描方式时，套用该方式的内容开关，保留其余字段。
+        默认的整体替换仍然保留 —— 旧调用方"清空排除规则"依赖它 ✓
         （见 `set_folder_config` 的说明）。
         """
         import json as _json
 
         try:
-            base = _json.loads(old_json) if old_json else {}
+            base = old_json if isinstance(old_json, dict) else (_json.loads(old_json) if old_json else {})
         except (ValueError, TypeError):
             base = {}
         if not isinstance(base, dict):
@@ -1725,6 +1746,12 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
                 out.pop(key, None)
             elif key in clean:
                 out[key] = clean[key]
+        mode = clean.get("mode") if use_mode else None
+        if mode == FC.MODE_INHERIT:
+            for key in FC.MODE_PRESETS["full"]:
+                out.pop(key, None)
+        if mode:
+            out = FC.apply_mode(out, mode)
         return out
 
     @router.post("/api/folders/config")
@@ -1735,32 +1762,58 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
             raise HTTPException(status_code=400, detail="请先选择文件夹")
         _folder_ids_error(request, ids)                       # 有一个不归我就整单拒掉 ✓
         override = _prepare_override(payload)
+        merge = bool(payload.get("merge"))
         changed, reindex = [], []
         for folder_id in ids:
             folder = store.get_folder(folder_id)
             if folder is None:
                 continue
-            before = FolderConfig(cfg, folder.get("config"), engine).index_dim
-            store.set_folder_config(folder_id, override)
+            before = FolderConfig(cfg, folder.get("config"), engine).summary()
+            updated = (_merge_config(folder.get("config"), override, payload.get("config") or {},
+                                     use_mode=bool(payload.get("mode")))
+                       if merge else override)
+            store.set_folder_config(folder_id, updated)
             changed.append(folder_id)
-            if before != FolderConfig(cfg, override, engine).index_dim:
+            after = FolderConfig(cfg, updated, engine).summary()
+            relevant = ("index_dim", "index_text", "index_images", "index_audio", "index_video") if merge else ("index_dim",)
+            if any(before[key] != after[key] for key in relevant):
                 reindex.append(folder_id)
         return {"ok": True, "changed": changed, "need_reindex": reindex,
                 "label": FC.describe(override),
                 "message": f"已更新 {len(changed)} 个文件夹的模式"}
 
+    def _remove_folder_records(ids: list[int]) -> None:
+        """避免索引、打标与删除交错写入，并返回可读的失败原因。"""
+        import sqlite3
+
+        from . import caption_run
+        from .store import FolderRemovalBusyError
+
+        if indexer.is_running() or _NIGHT.get("running") or caption_run.is_running():
+            raise HTTPException(status_code=409,
+                                detail="索引或打标任务仍在运行，请先停止任务并等待结束，再移除文件夹")
+        try:
+            store.remove_folders(ids)
+        except FolderRemovalBusyError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except sqlite3.DatabaseError as exc:
+            log.exception("移除文件夹索引失败，已回滚：%s", ids)
+            raise HTTPException(status_code=503,
+                                detail="索引移除未完成，本次操作已回滚。请稍后重试；详细原因已记录到服务日志") from exc
+        with _FOLD_LOCK:
+            _FOLD_CACHE.clear()
+
     @router.delete("/api/folders/{folder_id}")
     def remove_folder(request: Request, folder_id: int):
         _need_folder_write(request, folder_id)
-        store.remove_folder(folder_id)
+        _remove_folder_records([folder_id])
         return {"ok": True}
 
     @router.post("/api/folders/remove")
     def remove_folders(request: Request, payload: dict = Body(...)):
         ids = [int(x) for x in (payload.get("folder_ids") or [])]
         _folder_ids_error(request, ids)
-        for folder_id in ids:
-            store.remove_folder(folder_id)
+        _remove_folder_records(ids)
         return {"ok": True, "removed": len(ids)}
 
     # ---------------------------------------------------------- 索引
@@ -1862,7 +1915,7 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
         return None
 
     @router.get("/api/settings/ocr")
-    async def get_ocr_settings(request: Request):
+    def get_ocr_settings(request: Request):
         """读 OCR / 插图打标的设置（设置页显示用）✓
 
         项目主 2026-10-19："手动选项也保留住（有时可能只需 ocr 一部分内容）"
@@ -1915,7 +1968,7 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
         }
 
     @router.put("/api/settings/ocr")
-    async def put_ocr_settings(request: Request, payload: dict = Body(...)):
+    def put_ocr_settings(request: Request, payload: dict = Body(...)):
         """改 OCR 设置（**就地改 config.ini，保留注释**）✓
 
         可改：enabled（总开关）/ engine（auto|mineru|ppocr|ppocr_cpu|rapid）/
@@ -1925,7 +1978,7 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
         from .config import patch_ini
         from . import ocr as _ocr
 
-        valid_engine = {str(e.get("id")) for e in _ocr.list_engines()} | {"auto"}
+        valid_engine = set(_ocr.ENGINES) | {"auto"}
         values: dict = {}
         warnings: list[str] = []
         if "enabled" in payload:
@@ -2015,9 +2068,12 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
         if not values:
             return {"ok": False, "message": "没有可改的项", "warnings": warnings}
         ini = Path(cfg.path) if getattr(cfg, "path", None) else ROOT / "config.ini"
-        # ★ 路径要写 [ocr] 段，其它设置写 [search] 段（别混在一起）
-        _ocr_vals = {k[4:]: v for k, v in values.items() if k.startswith("ocr_")}
-        _other = {k: v for k, v in values.items() if not k.startswith("ocr_")}
+        # 开关、引擎和页码按读取口径写入；路径及第四版引擎设置另存。
+        _search_keys = {"ocr_enabled", "ocr_engine", "ocr_max_pages",
+                        "ocr_max_images", "ocr_page_from", "ocr_page_to"}
+        _other = {k: v for k, v in values.items() if k in _search_keys}
+        _ocr_vals = {k[4:]: v for k, v in values.items()
+                     if k.startswith("ocr_") and k not in _search_keys}
         changed = []
         if _other:
             changed += patch_ini(ini, "search", _other)
@@ -3928,6 +3984,9 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
 
     def _weights_gb(path: Path) -> float:
         try:
+            quantized = gguf.weight(path)
+            if quantized:
+                return quantized.stat().st_size / 1e9
             ws = list(path.glob("*.safetensors")) + list(path.glob("*.bin"))
             return sum(w.stat().st_size for w in ws) / 1e9
         except OSError:
@@ -3967,6 +4026,12 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
         for d in sorted(base.iterdir()):
             if not d.is_dir():
                 continue
+            if gguf.weight(d):
+                if gguf.check(d)[0]:
+                    out.append({"name": d.name, "path": str(d), "gb": round(_weights_gb(d), 2),
+                                "kind": "对话", "arch": "Qwen3.5", "is_chat": True,
+                                "format": "GGUF", "quantization": "UD-Q4_K_XL"})
+                continue
             if not (d / "config.json").exists():
                 continue
             weights = list(d.glob("*.safetensors")) + list(d.glob("*.bin"))
@@ -3992,18 +4057,20 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
 
     # chat 引擎句柄（放在模块里，避免每次请求重建）
     _chat_state: dict = {}
+    _chat_state_lock = threading.Lock()
 
     def _chat_engine():
-        if "e" not in _chat_state:
-            from .chat import ChatEngine
-            saved = store.get_meta("chat_model") or ""
-            saved_path = Path(saved) if saved else None
-            if saved_path and not saved_path.is_absolute():
-                saved_path = ROOT / saved_path
-            if saved_path and not (saved_path / "config.json").exists():
-                saved_path = None
-            _chat_state["e"] = ChatEngine(cfg, model_dir=saved_path)
-        return _chat_state["e"]
+        with _chat_state_lock:
+            if "e" not in _chat_state:
+                from .chat import ChatEngine
+                saved = store.get_meta("chat_model") or ""
+                saved_path = Path(saved) if saved else None
+                if saved_path and not saved_path.is_absolute():
+                    saved_path = ROOT / saved_path
+                if saved_path and not (saved_path / "config.json").exists() and not gguf.check(saved_path)[0]:
+                    saved_path = None
+                _chat_state["e"] = ChatEngine(cfg, model_dir=saved_path)
+            return _chat_state["e"]
 
     @router.post("/api/upload-image")
     async def upload_image(payload: dict = Body(...)):
@@ -4049,7 +4116,7 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
         ok, why = eng.available()
         return {"models": items, "current": cur, "available": ok,
                 "reason": why, "device": eng.device,
-                "loaded": eng.is_loaded,
+                "loaded": eng.is_loaded, "load_count": eng.load_count,
                 "gpu": _gpu_free_mb()}
 
     @router.post("/api/chat/model")
@@ -4065,9 +4132,17 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
         target = Path(want)
         if not target.is_absolute():
             target = ROOT / (want if want.startswith("models") else f"models/{want}")
-        if not (target / "config.json").exists():
+        if gguf.weight(target):
+            if target.resolve() != (ROOT / "models" / gguf.MODEL).resolve():
+                raise HTTPException(status_code=400, detail="请选择已安装的本机量化模型")
+            ready, reason = gguf.check(target)
+            if not ready:
+                raise HTTPException(status_code=400, detail=reason)
+        elif not (target / "config.json").exists():
             raise HTTPException(status_code=400, detail=f"不是有效的模型目录：{target}")
         eng = _chat_engine()
+        from starlette.concurrency import run_in_threadpool
+
         eng.switch_to(target)
         store.set_meta("chat_model", str(target))
         ok, why = eng.available()
@@ -4081,12 +4156,7 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
     async def chat_vram():
         """给界面用的显存信息（够不够放下当前模型）。"""
         eng = _chat_engine()
-        size_gb = None
-        d = eng.model_dir
-        if d.is_dir():
-            ws = list(d.glob("*.safetensors")) + list(d.glob("*.bin"))
-            if ws:
-                size_gb = round(sum(w.stat().st_size for w in ws) / 1e9, 2)
+        size_gb = round(_weights_gb(eng.model_dir), 2) or None
         return {"free_mb": _gpu_free_mb(), "model_gb": size_gb,
                 "device": eng.device, "loaded": eng.is_loaded}
 
@@ -4224,6 +4294,10 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
                 text = (r["text"] or "").strip()
                 if _kb_is_noise(text):
                     continue
+                # 关键词和向量检索可能带回同一片正文，只为它分配一个引用编号。
+                if any(c["file_id"] == item["id"] and c["text"][:900] == text[:900]
+                       for c in chunks):
+                    continue
                 chunks.append({"file_id": item["id"], "name": item["name"],
                                "path": item["path"], "dir": item["dir"],
                                # ★ 2026-10-20：**必须带 folder_id**
@@ -4261,9 +4335,11 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
                     chunks.append({
                         "file_id": row["file_id"], "name": row["name"],
                         "path": row["path"], "dir": row["dir"],
+                        "folder_id": int(row["folder_id"]),
                         "score": 0.95,          # 精确命中，排最前
                         "text": body[:1500],    # 名单类片段给足长度，别截断
                     })
+                    per_file[row["file_id"]] = per_file.get(row["file_id"], 0) + 1
             if chunks:
                 log.info("知识库精确命中 %d 片（已直接注入）", len(chunks))
         except Exception as exc:                              # noqa: BLE001
@@ -4329,7 +4405,9 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
         _need_admin_or_local(request)
 
         """把对话模型从显卡上摘下来腾显存。"""
-        _chat_engine().unload()
+        from starlette.concurrency import run_in_threadpool
+
+        await run_in_threadpool(_chat_engine().unload)
         return {"ok": True}
 
     def _prefs_remote() -> dict | None:
@@ -4559,7 +4637,7 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
 
             多人 ⑤ 补丁（2026-10-16）：每条来源带上**真的出现在这个片段里的查询关键词**
             （`hit_terms`，长的优先）✓ —— 从来源点开文件时，预览就拿这个词去
-            PDF 里定位第几页；拿整个问题（「李四是谁」）是定位不到的 ✗
+            PDF 里定位第几页；拿整个问题（「胡天齐是谁」）是定位不到的 ✗
             （实测现象：预览只会提示"页面上没有…的字面文字"）。
             **抽成一个函数是因为原来这段造了两遍**（外部模型一条、本机模型一条），
             只改一处就会漏另一处 ✗ —— 服务器上走外部模型那条，当时就漏了。
@@ -4621,9 +4699,12 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
             except Exception as exc:                          # noqa: BLE001
                 log.warning("图片解析失败：%s", exc)
 
+        from starlette.concurrency import run_in_threadpool
+
+        if imgs and gguf.weight(eng.model_dir):
+            raise HTTPException(status_code=400, detail="当前内置量化模型只支持文字，请移除图片或选择视觉模型")
         out = eng.chat(msgs, max_new_tokens=cfg.chat_max_tokens,
-                       temperature=cfg.chat_temperature,
-                       images=imgs or None)
+                                     temperature=cfg.chat_temperature, images=imgs or None)
         cited = cite_numbers(out["answer"])
         sources = _make_sources(chunks, cited)
         return {
@@ -6176,10 +6257,10 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
         返回的坐标是 0~1 的比例，前端画高亮框时不用关心图片实际多大。
 
         **2026-10-16 修**：从知识库「来源」点开文件时，传进来的是**整个问题**
-        （「李四是谁」），PDF 里当然没有这一整串 ✗ → 界面只会说"没有字面文字"。
+        （「胡天齐是谁」），PDF 里当然没有这一整串 ✗ → 界面只会说"没有字面文字"。
         所以现在：整串找不到时，用 `_query_keywords()` 拆出候选词、
         **按长度从长到短**逐个试，用第一个能命中的词 ✓
-        （长词最具体：「李四」比滑窗出来的「天齐」准得多），
+        （长词最具体：「胡天齐」比滑窗出来的「天齐」准得多），
         并把真正用上的词放在 `used_term` 里告诉前端 ✓。
         """
         query = (q or "").strip()
@@ -6224,7 +6305,7 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
             return {"hits": found, "total": total_pages, "scanned": scanned}
 
         try:
-            # 候选顺序**跟着 query_keywords 的优先级**（实词块"方六/张三"在最前 ✓），
+            # 候选顺序**跟着 query_keywords 的优先级**（实词块"方六/家庭"在最前 ✓），
             # 别再按长度重排 ✗ —— 那样两个二字名会被挤到第 15 位以后、被 [:8] 截掉 ✗
             candidates = [query]
             for kw in _query_keywords(query):
@@ -6246,7 +6327,7 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
             used = query
             if per_term:
                 # 找"同时被最多候选词命中的那一页" ✓ ——
-                # 问「方六是张三的什么人」时，两人同现的那页才是答案页 ✓
+                # 问「方六是家庭的什么人」时，两人同现的那页才是答案页 ✓
                 page_score: dict[int, int] = {}
                 for _term, res in per_term:
                     for p in res["hits"]:
@@ -6299,4 +6380,5 @@ def create_router(cfg: Config, store: Store, engine: EmbeddingEngine, indexer: I
             "total_chars": len(text),
         }
 
+    router.local_chat_engine = _chat_engine
     return router
