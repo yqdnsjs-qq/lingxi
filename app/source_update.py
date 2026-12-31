@@ -42,16 +42,23 @@ def target(root, name):
 
 def payload(archive, version):
     with ZipFile(archive) as outer:
-        inner = outer.getinfo("installer/payload.zip")
-        if inner.file_size > LIMIT:
-            raise UpdateError("安装包过大。")
-        raw = outer.read(inner)
-    with ZipFile(BytesIO(raw)) as z:
-        names = z.namelist()
-        if (len(set(n.casefold() for n in names)) != len(names)
-                or sum(i.file_size for i in z.infolist()) > LIMIT):
-            raise UpdateError("安装包内容异常。")
-        files = {n: z.read(n) for n in names if not n.endswith("/")}
+        names = outer.namelist()
+        if "installer/payload.zip" in names:
+            # 旧版对照包（setup.zip）里嵌着一层 payload.zip，继续兼容。
+            inner = outer.getinfo("installer/payload.zip")
+            if inner.file_size > LIMIT:
+                raise UpdateError("安装包过大。")
+            raw = outer.read(inner)
+            source = ZipFile(BytesIO(raw))
+        else:
+            # 源码版专用更新包（lingxi-vX-source.zip）：文件直接平铺在压缩包根。
+            source = outer
+        with source as z:
+            names = z.namelist()
+            if (len(set(n.casefold() for n in names)) != len(names)
+                    or sum(i.file_size for i in z.infolist()) > LIMIT):
+                raise UpdateError("安装包内容异常。")
+            files = {n: z.read(n) for n in names if not n.endswith("/")}
     if (files["VERSION"].strip().decode() != version
             or not re.search(rb'(?m)^VERSION = "' + re.escape(version.encode()) + rb'"\s*$', files["app/version.py"])):
         raise UpdateError("安装包与发布版本不符。")

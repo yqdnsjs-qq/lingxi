@@ -1,11 +1,11 @@
 # 宇之语 · 灵犀　本地资料，搜得到、问得清
 
-[![版本](https://img.shields.io/badge/version-v4.1.2-3b82f6)](https://github.com/yqdnsjs-qq/lingxi/releases)
+[![版本](https://img.shields.io/badge/version-v4.1.3-3b82f6)](https://github.com/yqdnsjs-qq/lingxi/releases)
 [![平台](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-64748b)](#)
 ![数据](https://img.shields.io/badge/data-本地优先-22c55e)
 [![仓库](https://img.shields.io/badge/repo-yqdnsjs--qq%2Flingxi-181717?logo=github)](https://github.com/yqdnsjs-qq/lingxi)
 
-> 当前版本 **v4.1.2**（2026-12-31）｜Windows 本机版 / Linux 服务器版｜
+> 当前版本 **v4.1.3**（2027-01-01）｜Windows 本机版 / Linux 服务器版｜
 > 安装部署见 [docs/部署手册.md](docs/部署手册.md)
 
 
@@ -18,6 +18,8 @@
 **宇之语·灵犀，就是我为这些场景做的一套本地文件与知识中枢。**
 
 把常用目录加入索引后，你可以用一句话找资料，也可以围绕资料提问、查看引用来源。文档、图片、录音按需要选择处理方式，个人电脑能用，自己的服务器也能部署。
+
+**v4.1.3** 一键更新分成两条互不混用的通道：**EXE 安装版**只下载并运行新版安装程序（`lingxi-<版本>-setup.exe`），由安装程序备份、停服、覆盖程序并重启；**源码版**只下载独立的源码更新包（`lingxi-<版本>-source.zip`），用 Git 对照两个版本的差异合并本地改动，不会运行安装程序。EXE 安装程序会写入 `run/install_mode.txt` 标记，源码目录（有 `.git` 或打包脚本）自动走源码通道。另含慢网络/代理下的下载超时修复（读 60 秒、总时限 30 分钟）、安装包临时目录移到 `run` 下、桌面窗口缓存移出低完整性 `.cache` 以修复 WebView2 启动崩溃。发布流程与上传要点见[部署手册](docs/部署手册.md)第十章。
 
 **v4.1.2** 关闭窗口时可选择保留后台服务、隐藏至系统托盘，或彻底退出灵犀。重复启动会回到已有窗口。服务启动时自动检查正式版，发现新版会弹窗提醒。可以在「关于软件」中关闭自动检查。安装版和源码版都能在本机确认更新。源码版会先核对差异，遇到无法合并的改动会停止。修正升级后页面可能仍引用旧脚本的问题。
 

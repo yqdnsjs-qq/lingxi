@@ -106,6 +106,8 @@ def install(root: Path, package: ZipFile, args) -> None:
     cfg.read(root / "config.ini", encoding="utf-8-sig")
     port = int(os.environ.get("EG2_PORT") or cfg.get("server", "port", fallback="8199"))
     items = {name: package.read(name) for name in package.namelist() if not name.endswith("/")}
+    # 明确标记为 EXE 安装版，一键更新只走安装程序通道，不再靠目录特征猜测。
+    items["run/install_mode.txt"] = b"exe\n"
     if not (root / "config.ini").exists():
         items["config.ini"] = items["config.example.ini"]
     role = "run/deploy/sync_db.py"

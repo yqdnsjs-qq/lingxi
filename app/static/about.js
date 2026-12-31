@@ -69,8 +69,8 @@
       if (result.available) {
         get('update-action').hidden = false;
         get('update-note').textContent = result.reason || (source
-          ? '先备份程序，再合并本地改动。遇到冲突会停止更新。配置、模型和资料都会保留。'
-          : '更新会重启灵犀。请先保存正在编辑的内容。');
+          ? '当前是源码版：只下载压缩包更新（源码更新包），核对本地改动后合并，不会运行安装程序。遇到无法合并会停止并保留原文件。'
+          : '当前是 EXE 安装版：只下载并运行新版安装程序（setup.exe）升级，不做源码合并。请先保存正在编辑的内容。');
         install.hidden = !!result.reason;
         install.disabled = result.installing;
         if (result.installing) title.textContent = '安装程序已启动';
@@ -85,11 +85,12 @@
   install.onclick = async () => {
     const target = latest;
     const note = source
-      ? '灵犀会核对版本差异，备份并合并程序文件，然后重启。遇到冲突会保留原文件。'
-      : '灵犀会下载并校验安装程序，然后重启服务。';
+      ? '源码版会用压缩包更新：先备份程序，再按版本差异合并本地改动，遇到冲突保留原文件。'
+      : 'EXE 安装版会下载并校验新版安装程序，由安装程序备份、停服、覆盖并重启。';
     if (!await lxConfirm('更新到 v' + target + '？' + note + '请先保存正在编辑的内容。')) return;
     checking = button.disabled = install.disabled = true;
-    title.textContent = source ? '正在下载并核对本地改动…' : '正在下载并校验安装程序…';
+    title.textContent = source ? '正在下载压缩包并核对本地改动…' : '正在下载并校验新版安装程序…';
+    info.textContent = '网络较慢时这一步可能要几分钟，请保持本页打开。';
     try {
       const me = await request('/api/auth/status');
       await request('/api/updates/install?version=' + encodeURIComponent(target),

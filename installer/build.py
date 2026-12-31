@@ -28,15 +28,6 @@ def main():
         name = "lingxi-v" + version + "-setup"
         setup = stage / "installer"
         with ZipFile(setup / "payload.zip", "w", ZIP_DEFLATED) as z:
-            window = stage / "app/desktop_window.py"
-            if window.exists():
-                cached = root / ".cache/window-host/webview.nupkg"
-                if cached.is_file():
-                    dest = stage / ".cache/window-host/webview.nupkg"
-                    dest.parent.mkdir(parents=True, exist_ok=True)
-                    dest.write_bytes(cached.read_bytes())
-                subprocess.run([sys.executable, "-B", str(window), "--sdk"], cwd=stage, check=True)
-                z.write(stage / ".cache/window-host/webview.nupkg", "app/webview.nupkg")
             for d in ("app", "run", "docs"):
                 for f in sorted((stage / d).rglob("*")):
                     if f.is_file() and f.name not in ("git_publish.py", "git_update.bat"):
@@ -52,6 +43,8 @@ def main():
                         "installer/launcher.py"], cwd=stage, check=True)
         exe = out / (name + ".exe")
         portable = out / (name + ".zip")
+        source = out / ("lingxi-v" + version + "-source.zip")
+        source.write_bytes((setup / "payload.zip").read_bytes())
         with ZipFile(portable, "w", ZIP_DEFLATED) as z:
             for f in ["launcher.py", "payload.zip", "upgrade.ps1"]:
                 z.write(setup / f, "installer/" + f)
@@ -59,7 +52,7 @@ def main():
                 z.write(setup / f, f)
         (out / "SHA256SUMS.txt").write_text("".join(
             hashlib.sha256(f.read_bytes()).hexdigest() + "  " + f.name + "\n"
-            for f in (exe, portable)), "ascii")
+            for f in (exe, portable, source)), "ascii")
 
 
 if __name__ == "__main__":

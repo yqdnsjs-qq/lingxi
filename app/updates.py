@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import configparser
 import hashlib
 import json
 import logging
@@ -15,7 +16,7 @@ import tempfile
 import threading
 import time
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request as Download, build_opener
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request as Download, build_opener
 
 from fastapi import APIRouter, HTTPException, Request
 
@@ -40,9 +41,52 @@ class _Redirects(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def _open(url: str):
+def _proxy() -> str:
+    """更新下载用的代理：config.ini [download] proxy 优先，其次环境变量与 Windows 系统代理。
+
+    2026-12-31 实测：Windows 上只要环境里有 NO_PROXY（没有 HTTP_PROXY），
+    urllib 的 getproxies() 就只返回 {'no': ...}、不再读注册表系统代理，
+    下载 GitHub 发布附件直连握手超时 → 更新页报「下载、校验或启动安装程序失败」。
+    这里显式取代理；都没有就直连。
+    """
+    try:
+        cp = configparser.ConfigParser(interpolation=None, strict=False)
+        cp.read(ROOT / "config.ini", encoding="utf-8-sig")
+        val = (cp.get("download", "proxy", fallback="") or "").strip()
+        if val:
+            return val if "://" in val else "http://" + val
+    except (OSError, configparser.Error):
+        pass
+    for key in ("https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", "http_proxy", "HTTP_PROXY"):
+        val = (os.environ.get(key) or "").strip()
+        if val:
+            return val if "://" in val else "http://" + val
+    if os.name == "nt":
+        try:
+            import winreg
+            with winreg.OpenKey(
+                winreg.HKEY_CURRENT_USER,
+                r"Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+            ) as key:
+                enable, _ = winreg.QueryValueEx(key, "ProxyEnable")
+                server, _ = winreg.QueryValueEx(key, "ProxyServer")
+            if enable and server:
+                parts = dict(p.split("=", 1) for p in str(server).split(";") if "=" in p)
+                srv = parts.get("https") or parts.get("http") or (str(server) if "=" not in str(server) else "")
+                if srv:
+                    return srv if "://" in srv else "http://" + srv
+        except OSError:
+            pass
+    return ""
+
+
+def _open(url: str, timeout: int = 20):
     req = Download(url, headers={"User-Agent": "Lingxi-Updater/" + VERSION})
-    return build_opener(_Redirects()).open(req, timeout=20)
+    handlers = [_Redirects()]
+    proxy = _proxy()
+    if proxy:
+        handlers.append(ProxyHandler({"http": proxy, "https": proxy}))
+    return build_opener(*handlers).open(req, timeout=timeout)
 
 
 def _version(tag: str) -> tuple[int, int, int]:
@@ -58,7 +102,8 @@ def _parse(data: dict) -> dict:
         raise ValueError("不是正式版")
     newer = _version(tag) > _version(VERSION)
     def asset(suffix):
-        name = f"lingxi-{tag}-setup.{suffix}"
+        # 两条更新通道各用各的发布附件：安装版只认 setup.exe，源码版只认 source.zip。
+        name = f"lingxi-{tag}-{suffix}"
         url = f"https://github.com/{REPO}/releases/download/{tag}/{name}"
         for item in data.get("assets", []):
             digest = item.get("digest") or ""
@@ -69,7 +114,7 @@ def _parse(data: dict) -> dict:
         return None
 
     result = dict(latest=tag.lstrip("v"), available=newer, checked=int(time.time()),
-                  asset=asset("exe"), source=asset("zip"))
+                  asset=asset("setup.exe"), source=asset("source.zip"))
     return result
 
 
@@ -81,8 +126,10 @@ def _latest() -> dict:
 def _download(asset, dest):
     url, size, digest = asset
     checksum = hashlib.sha256()
-    deadline = time.monotonic() + 300
-    with _open(url) as response, dest.open("xb") as file:
+    # 慢代理下实测只有 0.04~0.05 MB/s，22.8 MB 安装包要十来分钟，
+    # 原 300 秒总超时会把下载到一半的请求判死 → 放到 30 分钟（单次读 60 秒超时）。
+    deadline = time.monotonic() + 1800
+    with _open(url, timeout=60) as response, dest.open("xb") as file:
         while chunk := response.read(256 * 1024):
             if time.monotonic() > deadline:
                 raise TimeoutError("下载超时")
@@ -120,7 +167,9 @@ def _launch_source(info, port, busy):
 
 
 def _launch(asset: tuple, busy) -> None:
-    folder = Path(tempfile.mkdtemp(prefix="lingxi-update-"))
+    # 不能放系统临时目录：服务的 TEMP 指向 <ROOT>\.cache\tmp，实测 PyInstaller 单文件
+    # 安装包在 .cache 下运行会报「Could not create temporary directory!」，换到 run 下正常。
+    folder = Path(tempfile.mkdtemp(prefix="lingxi-update-", dir=str(ROOT / "run")))
     exe = folder / "setup.exe"
     try:
         _download(asset, exe)
@@ -134,10 +183,28 @@ def _launch(asset: tuple, busy) -> None:
         raise
 
 
+def _install_mode() -> str:
+    """更新通道：exe = EXE 安装版，source = 源码版。两者各用各的更新路径，互不混用。
+
+    EXE 安装程序会在 run/install_mode.txt 写入 exe，以此为最优先的标记；
+    源码目录（有 .git 或完整打包脚本）走源码版通道。
+    """
+    marker = ROOT / "run/install_mode.txt"
+    if marker.is_file():
+        try:
+            kind = marker.read_text("utf-8").strip().lower()
+        except OSError:
+            kind = ""
+        if kind in ("exe", "source"):
+            return kind
+    if (ROOT / ".git").exists() or (
+            (ROOT / "installer/build.py").is_file() and (ROOT / "installer/launcher.py").is_file()):
+        return "source"
+    return "exe"
+
+
 def _source_tree() -> bool:
-    # 从仓库下载的源码压缩包不含 .git，但有完整的打包脚本。
-    return (ROOT / ".git").exists() or (
-        (ROOT / "installer/build.py").is_file() and (ROOT / "installer/launcher.py").is_file())
+    return _install_mode() == "source"
 
 
 def _desktop() -> bool:
@@ -268,11 +335,13 @@ def create_router(cfg: Config) -> APIRouter:
         info = lookup(force)
         reason = _restriction(request, bool(user and user["role"] == "admin"))
         source = _source_tree()
+        mode = "source" if source else "exe"
         if not reason and not info["source" if source else "asset"]:
             reason = "发布页缺少可校验的安装包，请查看发布说明。"
         with lock:
             return dict(current=VERSION, latest=info["latest"], available=info["available"],
-                        checked=info["checked"], reason=reason, source=source, installing=running(),
+                        checked=info["checked"], reason=reason, source=source, mode=mode,
+                        installing=running(),
                         session=session)
 
     @router.post("/install")
