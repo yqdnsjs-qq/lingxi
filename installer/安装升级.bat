@@ -13,9 +13,9 @@ set RC=%ERRORLEVEL%
 
 echo.
 if "%RC%"=="0" (
-  echo [完成] 详细过程见 installer.log
+  echo [完成] 请查看上方提示
 ) else (
-  echo [失败] 返回码 %RC%，详细过程见 installer.log
+  echo [失败] 返回码 %RC%，请查看上方提示
 )
 echo.
 pause

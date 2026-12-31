@@ -70,7 +70,7 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
-APP_VERSION = "2.0.0"
+APP_VERSION = VERSION_ID
 
 log = logging.getLogger("eg2.server")
 

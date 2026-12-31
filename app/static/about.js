@@ -59,11 +59,20 @@
     checking = button.disabled = install.disabled = true;
     title.textContent = '正在下载并校验安装程序…';
     try {
-      const me = await request('/api/auth/me');
+      const me = await request('/api/auth/status');
       await request('/api/updates/install?version=' + encodeURIComponent(target),
         {method:'POST', headers:{'X-EG2-CSRF':me.csrf}});
       title.textContent = '安装程序已启动';
-      info.textContent = '请查看安装窗口。服务重启后，请刷新页面。';
+      info.textContent = '正在等待服务重启，完成后会自动刷新。';
+      for (let i = 0; i < 100; i++) {
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        try {
+          const status = await request('/health');
+          if (status.version === target) { location.reload(); return; }
+        } catch { /* 正在重启 */ }
+      }
+      info.textContent = '尚未确认安装完成，请查看安装窗口和运行日志。';
+      checking = button.disabled = false;
     } catch (e) {
       title.textContent = '未能确认安装状态';
       info.textContent = e.message || '请查看安装窗口或稍后重试。';

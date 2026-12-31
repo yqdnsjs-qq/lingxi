@@ -22,7 +22,7 @@ set "TRANSFORMERS_OFFLINE=1"
 set "HF_HUB_DISABLE_TELEMETRY=1"
 set "HF_HUB_DISABLE_SYMLINKS_WARNING=1"
 rem ---- enforce login (multi-user): no login = only the login page ----
-set "EG2_ENFORCE_LOGIN=0"
+set "EG2_ENFORCE_LOGIN=1"
 rem 开发副本：界面心跳不自动停服（30 天）
 set "EG2_UI_IDLE=1800"
 rem 关窗后等多久才停服务（秒）：刷新会在期间收到心跳 → 不停；真关了 → 停并放显存
