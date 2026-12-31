@@ -454,13 +454,13 @@
           <div class="setting-control"><button id="update-install">一键更新</button></div>
         </div>
         <div class="setting-row">
-          <div><label for="update-auto">自动检查更新</label><p>打开灵犀时检查，之后每 6 小时检查一次。发现新版会在标题栏提醒你，安装前会征得你的同意。</p></div>
+          <div><label for="update-auto">自动检查更新</label><p>服务启动时检查一次，之后每 6 小时检查一次。发现新版时会弹窗提醒你，由你决定何时安装。</p></div>
           <div class="setting-control"><div class="settings-toggle"><input type="checkbox" id="update-auto" role="switch" checked><span aria-hidden="true"></span></div></div>
         </div>
       </div>
       <h3 class="about-heading">此版本的变化</h3>
       <div class="card about-notes">
-        <ul><li>设置按用途重新分组，文件夹、扫描规则和模型连接各有单独的入口。</li><li>支持在本机加载 Qwen3.5-2B 的 UD-Q4_K_XL 量化模型，模型文件和推理组件需另备。</li><li>修复通过 OpenCode Go 发送请求时缺少会话标识的问题。</li><li>点击标题栏版本号，就能查看版本和检查更新。Windows 安装版可由本机管理员一键更新。</li></ul>
+        <ul><li>关闭窗口时可选择保留后台服务、隐藏至系统托盘，或彻底退出灵犀。重复启动会回到已有窗口。</li><li>服务启动时自动检查正式版，发现新版会弹窗提醒。可以在「关于软件」中关闭自动检查。</li><li>安装版和源码版都能在本机确认更新。源码版会先核对差异，遇到无法合并的改动会停止。</li><li>修正升级后页面可能仍引用旧脚本的问题。</li></ul>
         <a target="_blank" rel="noopener noreferrer" href="https://github.com/yqdnsjs-qq/lingxi/releases">查看 GitHub 发布记录 ↗</a>
       </div>
     </section>
@@ -931,7 +931,7 @@
 
 
 
-<script src="/static/app.7bd19fcd2462.js"></script>
+<script src="/static/app.4a273eb313bd.js"></script>
 <script src="/static/about.js"></script>
 
 <!-- 分类知识库：在界面里弹一层，不再另开窗口（2026-11-20 项目主反馈） -->

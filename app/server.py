@@ -276,6 +276,8 @@ def create_app(cfg: Config, engine: EmbeddingEngine, store: Store | None = None)
         root_dir = Path(__file__).resolve().parent.parent
         return (root_dir / "run" / "deploy" / "sync_db.py").is_file()
 
+    # 独立窗口通过明确的退出操作停服。刷新、关窗、隐藏都不能触发延时退出。
+    managed_window = os.name == "nt" and Path(__file__).with_name("desktop_window.py").is_file()
     app.state.ui_alive = 0.0
     # 心跳空闲阈值（可用环境变量调，测试时用小值免得等 ✓）
     #
@@ -358,7 +360,7 @@ def create_app(cfg: Config, engine: EmbeddingEngine, store: Store | None = None)
                 log.debug("界面心跳检查出错：%s", exc)
             time.sleep(5)
 
-    if _is_desktop():
+    if _is_desktop() and not managed_window:
         threading.Thread(target=_watch_ui, name="eg2-ui-watch", daemon=True).start()
 
     # 「哪边点同步都能同步」：本机轮询服务器上的同步请求（服务器上自动不启动 ✓）
@@ -703,6 +705,9 @@ def create_app(cfg: Config, engine: EmbeddingEngine, store: Store | None = None)
         host = request.client.host if request.client else ""
         if host not in ("127.0.0.1", "::1", "localhost"):
             raise HTTPException(status_code=403, detail="只允许本机调用")
+        expected = request.headers.get("X-Lingxi-Pid")
+        if expected and expected != str(os.getpid()):
+            raise HTTPException(status_code=409, detail="本机服务已经重启")
         log.info("收到关闭请求，正在退出…")
         server = app.state.server
         if server is not None:
@@ -726,15 +731,9 @@ def create_app(cfg: Config, engine: EmbeddingEngine, store: Store | None = None)
 
     @app.post("/api/ui-leaving", include_in_schema=False)
     async def ui_leaving(request: Request):
-        """界面要关了（浏览器发 sendBeacon 通知）。
-
-        2026-10-17 项目主要求：**窗口的叉关掉界面时，服务也该跟着停** ✓
-        —— 不然"界面没了、服务还在、还留个黑框，还得再点一次" ✗。
-
-        难点是**别把刷新页面当成关闭** ✗（那会误停服务）。
-        做法：记下"离开时刻"，**等 5 秒**再看有没有新请求
-        （刷新的话新页面立刻就来请求了 → 撤销 ✓；只有真的关了才停 ✓）。
-        """
+        """旧版浏览器入口按心跳判断是否退出，独立窗口自行处理。"""
+        if managed_window:
+            return {"ok": True, "keep_running": True}
         host = request.client.host if request.client else ""
         if host not in ("127.0.0.1", "::1", "localhost"):
             return {"ok": False}                              # 只对本机界面生效 ✓
@@ -827,6 +826,23 @@ def _apply_pending_restore() -> None:
 
 
 def main() -> int:
+    if os.name == "nt":
+        # 锁随进程退出自动释放。必须在恢复数据、加载模型和写入进程号之前取得。
+        import msvcrt
+        folder = Path(__file__).resolve().parents[1] / "run"
+        folder.mkdir(exist_ok=True)
+        with (folder / "server-instance.lock").open("a+b") as guard:
+            guard.seek(0)
+            try:
+                msvcrt.locking(guard.fileno(), msvcrt.LK_NBLCK, 1)
+            except OSError:
+                print("本目录的灵犀服务已在运行或正在启动。")
+                return 0
+            return _serve()
+    return _serve()
+
+
+def _serve() -> int:
     _apply_pending_restore()
     cfg = Config()
     cfg.ensure_dirs()

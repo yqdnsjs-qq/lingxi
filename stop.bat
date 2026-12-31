@@ -32,6 +32,7 @@ if not exist "%PY%" (
 if not defined CHOST set "CHOST=127.0.0.1"
 if not defined PORT set "PORT=8199"
 
+if exist "%PY%" if exist "%ROOT%\app\desktop_window.py" "%PY%" "%ROOT%\app\desktop_window.py" --close
 set "SRVPID="
 if exist "%PIDFILE%" (
   set /p SRVPID=<"%PIDFILE%"

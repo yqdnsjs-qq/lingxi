@@ -4,6 +4,7 @@
 
 # Windows 批处理是 GBK 编码 + 必须 CRLF，交给 git 原样存，别做任何转换
 *.bat -text
+*.vbs -text
 *.cmd -text
 
 # 明确按 LF

@@ -28,6 +28,15 @@ def main():
         name = "lingxi-v" + version + "-setup"
         setup = stage / "installer"
         with ZipFile(setup / "payload.zip", "w", ZIP_DEFLATED) as z:
+            window = stage / "app/desktop_window.py"
+            if window.exists():
+                cached = root / ".cache/window-host/webview.nupkg"
+                if cached.is_file():
+                    dest = stage / ".cache/window-host/webview.nupkg"
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    dest.write_bytes(cached.read_bytes())
+                subprocess.run([sys.executable, "-B", str(window), "--sdk"], cwd=stage, check=True)
+                z.write(stage / ".cache/window-host/webview.nupkg", "app/webview.nupkg")
             for d in ("app", "run", "docs"):
                 for f in sorted((stage / d).rglob("*")):
                     if f.is_file() and f.name not in ("git_publish.py", "git_update.bat"):

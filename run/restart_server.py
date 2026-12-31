@@ -234,28 +234,10 @@ def ui_windows() -> int:
 
 
 def ensure_ui() -> None:
-    """没有界面窗口就打开一个。
-
-    2026-10-17：桌面版的行为是"**手动关掉界面 → 服务才停**" ✓
-    （项目主明确不要"没人用就自动关"✗）。重启服务后顺手把界面开回来，
-    是为了让项目主一眼看到服务已就绪 ✓（已经有界面窗口就不重复开 ✓）。
-    """
-    if ui_windows() != 0:
-        return
-    chrome = next((p for p in (
-        Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
-        Path(r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe"),
-        Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
-        Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe")) if p.is_file()),
-        None)
-    if chrome is None:
-        return
-    subprocess.Popen(
-        [str(chrome), "--app=http://127.0.0.1:8199/search",
-         f"--user-data-dir={ROOT / '.browser'}", "--window-size=1500,950",
-         "--no-first-run", "--no-default-browser-check"],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    print("   界面窗口没开着 → 顺手打开一个 ✓")
+    """服务就绪后打开独立窗口，已在托盘则恢复。"""
+    subprocess.Popen([str(ROOT / r"venv\Scripts\pythonw.exe"),
+                      str(ROOT / "app/desktop_window.py"), "--show"],
+                     cwd=ROOT, env={**os.environ, "EG2_HIDDEN": "1"})
 
 
 def main() -> int:
