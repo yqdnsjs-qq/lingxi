@@ -9,6 +9,7 @@ from pathlib import Path
 import secrets
 import socket
 import subprocess
+import threading
 import time
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -128,17 +129,34 @@ class LocalGGUF:
             time.sleep(.15)
         raise TimeoutError("本机推理引擎启动超时")
 
-    def stream(self, messages, limit, temperature, device, deadline, cancelled):
+    def stream(self, messages, limit, temperature, device, deadline, cancelled, *, json_schema=None):
         if self.proc.poll() is not None:
             raise RuntimeError("本机推理引擎已停止，请重试")
         payload = {"model": self._alias, "messages": messages, "max_tokens": limit,
                    "temperature": max(0., min(float(temperature), 1.5)),
                    "stream": True, "stream_options": {"include_usage": True},
                    "chat_template_kwargs": {"enable_thinking": False}}
+        if json_schema is not None:
+            payload["response_format"] = {"type":"json_schema",
+                "json_schema":{"name":"items", "strict":True, "schema":json_schema}}
         conn = http.client.HTTPConnection("127.0.0.1", self._port,
                                           timeout=max(.1, deadline - time.monotonic()))
         pieces, usage = [], {}
+        done = threading.Event()
         try:
+            if json_schema is not None:
+                # 在首个字到来前也能取消长输入，及时释放共享模型锁。
+                conn.connect()
+                sock = conn.sock
+                def interrupt():
+                    while not done.wait(.04):
+                        if cancelled() or time.monotonic() >= deadline:
+                            try:
+                                sock.shutdown(socket.SHUT_RDWR)
+                            except OSError:
+                                pass
+                            break
+                threading.Thread(target=interrupt, name="gguf-interrupt", daemon=True).start()
             conn.request("POST", "/v1/chat/completions", json.dumps(payload, ensure_ascii=False).encode(),
                          {"Authorization": "Bearer " + self._key, "Content-Type": "application/json"})
             response = conn.getresponse()
@@ -164,6 +182,7 @@ class LocalGGUF:
             else:
                 raise RuntimeError("本机推理连接提前结束")
         finally:
+            done.set()
             conn.close()
         answer = "".join(pieces).strip()
         if not answer:

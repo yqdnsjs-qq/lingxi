@@ -42,6 +42,11 @@ class ChatEngine:
         self._device = None
         self._note = ""
         self._load_count = 0
+        self._revision = 0
+
+    @property
+    def revision(self) -> int:
+        return self._revision
 
     # ---------------- 路径 ----------------
     @property
@@ -67,6 +72,7 @@ class ChatEngine:
         with self._lock:
             self.unload()
             self._dir_override = Path(path)
+            self._revision += 1
 
     @property
     def note(self) -> str:
@@ -251,7 +257,8 @@ class ChatEngine:
 
     def chat_stream(self, messages: list[dict], max_new_tokens: int = 512,
                     temperature: float = 0.2, images: list | None = None, *,
-                    expected_model_dir=None, cancel_event=None, timeout: float = 180.0):
+                    expected_model_dir=None, cancel_event=None, timeout: float = 180.0,
+                    expected_revision: int | None = None, json_schema: dict | None = None):
         """纯文本本地增量生成，产出 delta 及一次 done 字典。
 
         只有 worker 持引擎锁，调用方不要在外面持该锁再迭代本方法。
@@ -262,7 +269,7 @@ class ChatEngine:
         if images:
             raise ValueError("本地流式聊天目前只支持文字，不支持图片")
 
-        max_seconds = max(1.0, min(float(timeout), 180.0))
+        max_seconds = max(0.0 if expected_revision is not None else 1.0, min(float(timeout), 180.0))
         max_tokens = max(32, min(int(max_new_tokens), 2048))
         deadline = time.monotonic() + max_seconds
         stop = threading.Event()
@@ -278,14 +285,21 @@ class ChatEngine:
             acquired = False
             try:
                 while not cancelled() and time.monotonic() < deadline:
-                    if self._lock.acquire(timeout=0.1):
+                    if self._lock.acquire(timeout=max(0.0, min(0.1, deadline - time.monotonic()))):
                         acquired = True
                         break
                 if not acquired:
                     raise TimeoutError("本地生成已取消或等待模型超过时限")
                 if expected is not None and self.model_dir.resolve() != expected:
                     raise ValueError("当前共享模型已改变，请刷新后重新选择")
-                self._load()
+                if expected_revision is not None:
+                    # 快速解析不能在等待锁期间换模型，也不能触发无法中断的冷加载。
+                    if self.revision != expected_revision:
+                        raise ValueError("本机模型已经切换")
+                    if not self.is_loaded:
+                        raise RuntimeError("本机模型未就绪")
+                else:
+                    self._load()
                 if self._is_vl:
                     raise ValueError("此流式入口只支持纯文本本地模型")
                 if cancelled() or time.monotonic() >= deadline:
@@ -296,7 +310,7 @@ class ChatEngine:
                     ready.set()
                     try:
                         for item in self._model.stream(messages, max_tokens, temperature,
-                                                       self._device, deadline, cancelled):
+                                                       self._device, deadline, cancelled, json_schema=json_schema):
                             if item.get("done"):
                                 state["result"] = item
                             else:
@@ -330,6 +344,8 @@ class ChatEngine:
                 if input_limit < 1:
                     raise ValueError("模型上下文不足以保留输入和请求的生成余量")
                 truncated = original_n_in > input_limit
+                if truncated and expected_revision is not None:
+                    raise RuntimeError("事项超出模型上下文")
                 if truncated:
                     # 只裁本次输入，保留最右侧最新对话；不修改 tokenizer 全局设置。
                     for key, value in list(inputs.items()):
@@ -395,6 +411,7 @@ class ChatEngine:
         with self._lock:
             if self._model is None:
                 return
+            self._revision += 1
             if isinstance(self._model, gguf.LocalGGUF):
                 self._model.close()
                 self._model = self._device = None

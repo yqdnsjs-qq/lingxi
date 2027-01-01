@@ -13,7 +13,7 @@ import logging
 import time
 import threading
 
-from fastapi import (APIRouter, Body, File, HTTPException, Query, Request,
+from fastapi import (APIRouter, Body, File, HTTPException, Query, Request, Response,
                    UploadFile)
 from pathlib import Path
 
@@ -737,17 +737,25 @@ def create_router(cfg: Config, store: Store, engine=None, *, local_chat_engine=N
         from urllib.parse import quote as _q
 
         fname = f"{safe}.{ext}"
-        from fastapi import Response
-
+    
         return Response(content=body.encode("utf-8"), media_type=media,
                         headers={"Content-Disposition":
                                  f"attachment; filename*=UTF-8''{_q(fname)}"})
 
     # ---------- 可选模型列表 ----------
+    from .desktop_planner import PATH, Planner
+
+    planner = Planner()
+
+    @router.post(PATH)
+    async def parse_plans(request: Request):
+        return await planner.parse(request, _me, local_chat_engine, _local_model)
+
     @router.get("/api/chat2/models")
-    def list_models(request: Request):
+    def list_models(request: Request, response: Response):
         """已部署的本机模型 + 用户配的多套 API。"""
-        uid = _uid(request)
+        user = _me(request)
+        response.headers["Cache-Control"] = "no-store"
         out: list[dict] = []
         # ① 本机已部署的模型由前端去 `/api/chat/models` 拿（那个接口在 filesearch 里，
         #    依赖它自己的闭包，这里调不到）。这边只负责列 **API 那几套** ✓
@@ -786,15 +794,18 @@ def create_router(cfg: Config, store: Store, engine=None, *, local_chat_engine=N
                 if u0 and m0:
                     out.append({"id": "api:0", "label": f"当前配置 · {m0}",
                                 "kind": "api"})
-        except Exception as exc:                                 # noqa: BLE001
-            log.warning("列 API 配置失败：%s", exc)
-        local = None
+        except Exception:                                        # noqa: BLE001
+            log.warning("无法读取当前用户的模型列表")
+        local = eng = None
         if local_chat_engine is not None:
-            eng = local_chat_engine()
-            available, _reason = eng.available()
-            local = {"current": str(eng.model_dir), "available": available,
-                     "loaded": eng.is_loaded, "load_count": eng.load_count, "device": eng.device}
-        return {"models": out, "local": local}
+            try:
+                eng = local_chat_engine()
+                available, _reason = eng.available()
+                local = {"current": str(eng.model_dir), "available": available,
+                         "loaded": eng.is_loaded, "load_count": eng.load_count, "device": eng.device}
+            except Exception:
+                eng = None
+        return {"models": out, "local": local, "desktop_planner": planner.capability(user, eng, local)}
 
     # ---------- 联网搜索（单独一个接口，前端可以先试）----------
     @router.post("/api/chat2/search")

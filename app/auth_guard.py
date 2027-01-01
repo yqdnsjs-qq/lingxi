@@ -101,7 +101,16 @@ class LoginGuard(BaseHTTPMiddleware):
                 # 本机专用白名单（/api/ui-prefs）：同步脚本不带 Cookie，但它只在本机跑 ✓
                 if any(path.startswith(p) for p in ALLOW_LOCAL) and is_local(request):
                     return await call_next(request)
-                user = self.auth.who(request.cookies.get(COOKIE_NAME))
+                if path == "/api/desktop/v1/plans/parse":
+                    import asyncio
+                    import secrets
+                    user = await asyncio.to_thread(self.auth.who, request.cookies.get(COOKIE_NAME))
+                    if not user:
+                        return JSONResponse(status_code=401, headers={"Cache-Control": "no-store"},
+                                            content={"detail":"请先登录", "code":"login_required",
+                                                     "request_id":secrets.token_hex(16)})
+                else:
+                    user = self.auth.who(request.cookies.get(COOKIE_NAME))
                 if not user:
                     # ★ 2026-10-21：浏览器要页面时**跳登录页**，别返回 JSON ✗
                     #   （否则外网打开搜索页只会看到一坨 {"detail":...}）
